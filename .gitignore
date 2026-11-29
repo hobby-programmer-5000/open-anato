@@ -1,0 +1,18 @@
+# Dependencies & intermediate Vite build (docs/ is tracked for GitHub Pages + offline file:///)
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local environment & logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# OS & Python caches
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+.pytest_cache/

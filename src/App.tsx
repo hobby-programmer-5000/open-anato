@@ -1,0 +1,1805 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Film, Keyboard, Loader2, Pause, Play, ShieldCheck, SkipForward, Timer, X } from 'lucide-react';
+import { AnatomyViewportEngine } from './engine/AnatomyViewportEngine';
+import {
+  AnatomicalDofMap,
+  ArticulationBoneId,
+  ArticulationOptions,
+  AtlasMode,
+  CameraPresetKey,
+  CustomArticulationPose,
+  GuideOverlayType,
+  JointAnchor,
+  KinesiologyPreset,
+  LeftTabKey,
+  MannequinGender,
+  MannequinShader,
+  MuscleTelemetryItem,
+  OpenAnatoMotionClip,
+  PoseCategory,
+  PoseItem,
+  PoseTweaks,
+  SceneItem,
+  StudioLighting,
+  StudyNote,
+} from './types/anatomy';
+import { POSES_DB } from './data/posesDb';
+import {
+  ANATOMICAL_DOFS,
+  BuiltInArticulationPreset,
+  createNeutralDofMap,
+  DOF_BY_ID,
+  MuscleActuatorDef,
+  normalizeLoadedDofs,
+} from './data/articulationDb';
+import {
+  getLocalizedMotionName,
+  getMotionDuration,
+  parseOpenAnatoMotionJson,
+} from './data/articulationMotions';
+import { LeftSidebar } from './components/LeftSidebar';
+import { AnatomyPlateCard } from './components/AnatomyPlateCard';
+import {
+  ArticulationBottomDock,
+  BottomStudioDock,
+  PoseTimelineDock,
+  TopHeaderBar,
+} from './components/ViewportControls';
+import { PoseStudioSidebar } from './components/PoseStudioSidebar';
+import { PoseStudioInspector } from './components/PoseStudioInspector';
+import { ArticulationSidebar, MuscleActuatorSide } from './components/ArticulationSidebar';
+import { ArticulationInspector } from './components/ArticulationInspector';
+import { LANG_STORAGE_KEY, Lang, loadInitialLang } from './i18n/types';
+import { UI_STRINGS } from './i18n/uiStrings';
+import { getLocalizedStructure } from './i18n/bonesI18n';
+import { getLocalizedPoseName } from './i18n/posesI18n';
+
+const NOTES_STORAGE_KEY = 'open-anato-study-notes-v1';
+const CUSTOM_POSES_STORAGE_KEY = 'open-anato-custom-poses-v1';
+const IMPORTED_MOTIONS_STORAGE_KEY = 'open-anato-motions-v1';
+
+const DEFAULT_ARTICULATION_OPTS: ArticulationOptions = {
+  displayMode: 'xray',
+  symmetry: false,
+  autoScapularRhythm: true,
+  autoGroundFeet: true,
+  muscleHeatmap: true,
+  muscleBulge: true,
+  showJointPivots: true,
+  romClamp: true,
+  gizmoEnabled: true,
+  gizmoMode: 'rotate',
+};
+
+function loadSavedCustomPoses(): CustomArticulationPose[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_POSES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedMotions(): OpenAnatoMotionClip[] {
+  try {
+    const raw = localStorage.getItem(IMPORTED_MOTIONS_STORAGE_KEY);
+    if (!raw) return [];
+    return parseOpenAnatoMotionJson(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+const DEFAULT_TWEAKS: PoseTweaks = {
+  headYaw: 0,
+  headPitch: 0,
+  spineTwist: 0,
+  spineBend: 0,
+  armsRaise: 0,
+};
+
+const DEFAULT_LIGHTING: StudioLighting = {
+  azimuth: 35,
+  elevation: 36,
+  contrast: 0.35,
+};
+
+function loadSavedNotes(): StudyNote[] {
+  try {
+    const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function App() {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<AnatomyViewportEngine | null>(null);
+
+  // Language State (KO / EN / JA / ZH / ES)
+  const [lang, setLang] = useState<Lang>(() => loadInitialLang());
+  const t = UI_STRINGS[lang];
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage errors
+    }
+  }, [lang]);
+
+  // Atlas & Scene State
+  const [atlasMode, setAtlasMode] = useState<AtlasMode>('pbr-muscles');
+  const [loading, setLoading] = useState<{ active: boolean; progress: number; status: string }>({
+    active: true,
+    progress: 0,
+    status: '',
+  });
+  const [items, setItems] = useState<SceneItem[]>([]);
+  const [, setJoints] = useState<JointAnchor[]>([]);
+
+  // Selection & Hover (Anatomy modes)
+  const [selectedItem, setSelectedItem] = useState<SceneItem | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<{ item: SceneItem; pos: { x: number; y: number } } | null>(null);
+
+  // Layers & Visual Controls (Anatomy modes)
+  const [hiddenOrder, setHiddenOrder] = useState<string[]>([]);
+  const hiddenUids = useMemo(() => new Set(hiddenOrder), [hiddenOrder]);
+  const [isolatedUid, setIsolatedUid] = useState<string | null>(null);
+  const [muscleOpacity, setMuscleOpacity] = useState(1);
+  const [showMuscles, setShowMuscles] = useState(true);
+  const [showBones, setShowBones] = useState(true);
+  const [showTendonsAndBursae] = useState(true);
+  const [showNeutralSkin, setShowNeutralSkin] = useState(true);
+  const [showForceVector, setShowForceVector] = useState(true);
+  const [showJoints, setShowJoints] = useState(false);
+  const [isOrtho, setIsOrtho] = useState(false);
+  const [clipMode, setClipMode] = useState<'none' | 'axial' | 'sagittal'>('none');
+  const [clipValue, setClipValue] = useState(1.25);
+
+  // Tabs & Features
+  const [leftTab, setLeftTab] = useState<LeftTabKey>('explore');
+  const [activeKinesiology, setActiveKinesiology] = useState<KinesiologyPreset | null>(null);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+
+  // ===================== POSE & CROQUIS STUDIO STATE =====================
+  const initialPose = useMemo(
+    () => POSES_DB.find((p) => p.id === 'land-three-point') || POSES_DB[0],
+    []
+  );
+  const [activePose, setActivePose] = useState<PoseItem>(initialPose);
+  const [poseCategory, setPoseCategory] = useState<PoseCategory | 'ALL'>('ALL');
+  const [mannequinGender, setMannequinGender] = useState<MannequinGender>('male');
+  const [mannequinShader, setMannequinShader] = useState<MannequinShader>('plaster');
+  const [poseMirrored, setPoseMirrored] = useState(false);
+  const [showPoseSkeleton, setShowPoseSkeleton] = useState(true);
+  const [posePlaying, setPosePlaying] = useState(false);
+  const [poseNormTime, setPoseNormTime] = useState(initialPose.bestFrame);
+  const [poseDuration, setPoseDuration] = useState(1.0);
+  const [poseSpeed, setPoseSpeed] = useState(0.5);
+  const [poseTweaks, setPoseTweaks] = useState<PoseTweaks>(DEFAULT_TWEAKS);
+  const [lighting, setLighting] = useState<StudioLighting>(DEFAULT_LIGHTING);
+  const [fov, setFov] = useState(35);
+  const [grayscaleStudy, setGrayscaleStudy] = useState(false);
+  const [guideOverlay, setGuideOverlay] = useState<GuideOverlayType>('none');
+
+  // Croquis Timer State
+  const [croquis, setCroquis] = useState<{
+    active: boolean;
+    paused: boolean;
+    intervalSec: number;
+    remainingSec: number;
+    completedCount: number;
+  }>({
+    active: false,
+    paused: false,
+    intervalSec: 60,
+    remainingSec: 60,
+    completedCount: 0,
+  });
+
+  // Notes & Bookmarks
+  const [notes, setNotes] = useState<StudyNote[]>(() => loadSavedNotes());
+  const [noteDraftStructure, setNoteDraftStructure] = useState<SceneItem | null>(null);
+
+  // ===================== ANATOMICAL ARTICULATION LAB STATE =====================
+  const [articulationDofs, setArticulationDofs] = useState<AnatomicalDofMap>(() => createNeutralDofMap());
+  const [articulationOpts, setArticulationOpts] = useState<ArticulationOptions>(DEFAULT_ARTICULATION_OPTS);
+  const [articulationSelectedBone, setArticulationSelectedBone] = useState<ArticulationBoneId | null>('shoulder_l');
+  const [muscleContractions, setMuscleContractions] = useState<Record<string, number>>({});
+  const [muscleSide, setMuscleSide] = useState<MuscleActuatorSide>('both');
+  const [hoveredMuscleId, setHoveredMuscleId] = useState<string | null>(null);
+  const [pinnedMuscleId, setPinnedMuscleId] = useState<string | null>(null);
+  const [activeArticulationPresetId, setActiveArticulationPresetId] = useState<string | null>('anatomical-neutral');
+  const [articulationTelemetry, setArticulationTelemetry] = useState<MuscleTelemetryItem[]>([]);
+  const [customArticulationPoses, setCustomArticulationPoses] = useState<CustomArticulationPose[]>(() =>
+    loadSavedCustomPoses()
+  );
+  const [importedMotions, setImportedMotions] = useState<OpenAnatoMotionClip[]>(() => loadSavedMotions());
+  const [activeMotionClip, setActiveMotionClip] = useState<OpenAnatoMotionClip | null>(null);
+  const [motionPlaying, setMotionPlaying] = useState(false);
+  const [motionTime, setMotionTime] = useState(0);
+  const [motionSpeed, setMotionSpeed] = useState(1.0);
+  const [motionLoop, setMotionLoop] = useState(true);
+  const [motionMirrored, setMotionMirrored] = useState(false);
+  const [motionImportNotice, setMotionImportNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isDraggingMotionFile, setIsDraggingMotionFile] = useState(false);
+  const [articulationReadyTick, setArticulationReadyTick] = useState(0);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_POSES_STORAGE_KEY, JSON.stringify(customArticulationPoses));
+    } catch {
+      // ignore quota errors
+    }
+  }, [customArticulationPoses]);
+
+  useEffect(() => {
+    try {
+      // Keep recent imported clips within localStorage quota
+      const serialized = JSON.stringify(importedMotions.slice(0, 12));
+      if (serialized.length < 3_500_000) {
+        localStorage.setItem(IMPORTED_MOTIONS_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // ignore quota errors
+    }
+  }, [importedMotions]);
+
+  const highlightedArticulationMuscles = useMemo(() => {
+    const list: string[] = [];
+    for (const [id, val] of Object.entries(muscleContractions)) {
+      if (val > 0) list.push(id);
+    }
+    if (hoveredMuscleId && !list.includes(hoveredMuscleId)) list.push(hoveredMuscleId);
+    if (pinnedMuscleId && !list.includes(pinnedMuscleId)) list.push(pinnedMuscleId);
+    return list;
+  }, [muscleContractions, hoveredMuscleId, pinnedMuscleId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+    } catch {
+      // ignore quota errors
+    }
+  }, [notes]);
+
+  // Quiz state
+  const [quiz, setQuiz] = useState<{
+    active: boolean;
+    mode: 'name' | 'locate';
+    targetItem: SceneItem | null;
+    options: SceneItem[];
+    answered: boolean;
+    wasCorrect: boolean | null;
+    score: number;
+    streak: number;
+    total: number;
+    showHint: boolean;
+  }>({
+    active: false,
+    mode: 'name',
+    targetItem: null,
+    options: [],
+    answered: false,
+    wasCorrect: null,
+    score: 0,
+    streak: 0,
+    total: 0,
+    showHint: false,
+  });
+  const [quizFeedback, setQuizFeedback] = useState<{ uid: string; correct: boolean } | null>(null);
+
+  const quizRef = useRef(quiz);
+  quizRef.current = quiz;
+
+  const pickQuizQuestion = useCallback((pool: SceneItem[], mode: 'name' | 'locate') => {
+    const curated = pool.filter(
+      (it) => it.category === 'muscle' || (it.category === 'bone' && /[가-힣]/.test(it.info.koNew))
+    );
+    const dedup = Array.from(new Map(curated.map((it) => [it.infoId, it])).values());
+    if (dedup.length < 4) return null;
+
+    const shuffled = [...dedup].sort(() => Math.random() - 0.5);
+    const target = shuffled[0];
+    const options = shuffled.slice(0, 4).sort(() => Math.random() - 0.5);
+
+    if (mode === 'name') {
+      engineRef.current?.focusItem(target.uid);
+    }
+    return { target, options };
+  }, []);
+
+  const handleEngineSelect = useCallback((item: SceneItem | null) => {
+    const q = quizRef.current;
+    if (q.active && q.mode === 'locate' && !q.answered && q.targetItem) {
+      if (!item) return;
+      const isRight = item.infoId === q.targetItem.infoId;
+      setQuizFeedback({ uid: item.uid, correct: isRight });
+      setQuiz((prev) => ({
+        ...prev,
+        answered: true,
+        wasCorrect: isRight,
+        score: prev.score + (isRight ? 1 : 0),
+        streak: isRight ? prev.streak + 1 : 0,
+        total: prev.total + 1,
+      }));
+      if (!isRight) {
+        engineRef.current?.focusItem(q.targetItem.uid);
+      }
+      return;
+    }
+
+    setSelectedItem(item);
+    if (item) {
+      setNoteDraftStructure(item);
+    }
+  }, []);
+
+  // Initialize Three.js Engine once
+  useEffect(() => {
+    if (!viewportRef.current) return;
+
+    const engine = new AnatomyViewportEngine(viewportRef.current, {
+      onLoadingProgress: (_mode, progress, status) => {
+        setLoading({ active: progress < 100, progress, status });
+      },
+      onModelLoaded: (mode, loadedItems, loadedJoints) => {
+        setItems(loadedItems);
+        setJoints(loadedJoints);
+        setLoading({ active: false, progress: 100, status: '' });
+        if (mode === 'articulation') {
+          setArticulationReadyTick((n) => n + 1);
+        }
+      },
+      onHoverChange: (item, pos) => {
+        if (item && pos) setHoverInfo({ item, pos });
+        else setHoverInfo(null);
+      },
+      onSelectItem: handleEngineSelect,
+      onPoseTimeUpdate: (norm, dur) => {
+        setPoseNormTime(norm);
+        setPoseDuration(dur);
+      },
+      onPoseLoaded: (_id, dur) => {
+        setPoseDuration(dur);
+      },
+      onArticulationBoneSelected: (boneId) => {
+        setArticulationSelectedBone(boneId);
+      },
+      onArticulationDofsDragged: (partial) => {
+        setActiveArticulationPresetId(null);
+        setArticulationDofs((prev) => {
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(partial)) {
+            if (typeof v === 'number') next[k] = v;
+          }
+          return next;
+        });
+      },
+      onArticulationTelemetry: (tel) => {
+        setArticulationTelemetry(tel);
+      },
+      onArticulationMotionTimeUpdate: (timeSec, _dur, playing) => {
+        setMotionTime(timeSec);
+        setMotionPlaying(playing);
+      },
+      onArticulationMotionDofSnapshot: (snap) => {
+        setArticulationDofs(snap);
+      },
+    });
+    engineRef.current = engine;
+    engine.loadMode('pbr-muscles');
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, [handleEngineSelect]);
+
+  // Switch Atlas Mode
+  const handleAtlasModeChange = useCallback((mode: AtlasMode) => {
+    setAtlasMode(mode);
+    setSelectedItem(null);
+    setIsolatedUid(null);
+    setHiddenOrder([]);
+    setHoverInfo(null);
+    setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
+    setQuizFeedback(null);
+    if (mode !== 'pose-studio') {
+      setCroquis((prev) => ({ ...prev, active: false }));
+      setGrayscaleStudy(false);
+      setGuideOverlay('none');
+      engineRef.current?.setFov(35);
+      setFov(35);
+      engineRef.current?.resetDefaultLighting();
+      setLighting(DEFAULT_LIGHTING);
+    }
+    setLoading({ active: true, progress: 10, status: '' });
+    engineRef.current?.loadMode(mode);
+  }, []);
+
+  // Sync visual state to Three.js engine
+  useEffect(() => {
+    engineRef.current?.updateVisualState({
+      selectedUid: selectedItem?.uid || null,
+      hiddenUids,
+      isolatedUid,
+      muscleOpacity,
+      showMuscles,
+      showBones,
+      showTendonsAndBursae,
+      showNeutralSkin,
+      showForceVector,
+      showJoints,
+      clipMode,
+      clipValue,
+      activeKinesiology,
+      quizHighlightUid:
+        quiz.active && quiz.targetItem && (quiz.mode === 'name' || quiz.answered)
+          ? quiz.targetItem.uid
+          : null,
+      quizFeedback,
+    });
+  }, [
+    selectedItem,
+    hiddenUids,
+    isolatedUid,
+    muscleOpacity,
+    showMuscles,
+    showBones,
+    showTendonsAndBursae,
+    showNeutralSkin,
+    showForceVector,
+    showJoints,
+    clipMode,
+    clipValue,
+    activeKinesiology,
+    quiz,
+    quizFeedback,
+  ]);
+
+  // Sync Anatomical Articulation Lab state to Three.js engine
+  useEffect(() => {
+    if (atlasMode !== 'articulation') return;
+    engineRef.current?.setArticulationState(
+      articulationDofs,
+      articulationOpts,
+      articulationSelectedBone,
+      highlightedArticulationMuscles
+    );
+  }, [
+    atlasMode,
+    articulationReadyTick,
+    articulationDofs,
+    articulationOpts,
+    articulationSelectedBone,
+    highlightedArticulationMuscles,
+  ]);
+
+  // Sync active motion clip whenever articulation rig finishes initializing
+  useEffect(() => {
+    if (atlasMode !== 'articulation' || !activeMotionClip) return;
+    engineRef.current?.setArticulationMotionClip(activeMotionClip, {
+      autoPlay: motionPlaying,
+      speed: motionSpeed,
+      loop: motionLoop,
+      mirrored: motionMirrored,
+      startTime: motionTime,
+    });
+    // Only re-attach when rig readiness or active clip identity changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [atlasMode, articulationReadyTick, activeMotionClip?.id]);
+
+  const pauseMotionForManualEdit = useCallback(() => {
+    setMotionPlaying((was) => {
+      if (was) engineRef.current?.setArticulationMotionPlaying(false);
+      return false;
+    });
+  }, []);
+
+  // ===================== ARTICULATION LAB HANDLERS =====================
+  const handleArticulationDofChange = useCallback(
+    (dofId: string, value: number) => {
+      pauseMotionForManualEdit();
+      setActiveArticulationPresetId(null);
+      setArticulationDofs((prev) => {
+        const next = { ...prev, [dofId]: value };
+        if (articulationOpts.symmetry) {
+          const def = DOF_BY_ID[dofId];
+          if (def?.mirrorId && def.mirrorId !== dofId) {
+            next[def.mirrorId] = value * (def.mirrorSign ?? 1);
+          }
+        }
+        return next;
+      });
+    },
+    [articulationOpts.symmetry, pauseMotionForManualEdit]
+  );
+
+  const handleArticulationBatchDofChange = useCallback(
+    (partial: Record<string, number>) => {
+      pauseMotionForManualEdit();
+      setActiveArticulationPresetId(null);
+      setArticulationDofs((prev) => {
+        const next = { ...prev };
+        for (const [dofId, value] of Object.entries(partial)) {
+          next[dofId] = value;
+          if (articulationOpts.symmetry) {
+            const def = DOF_BY_ID[dofId];
+            if (def?.mirrorId && def.mirrorId !== dofId) {
+              next[def.mirrorId] = value * (def.mirrorSign ?? 1);
+            }
+          }
+        }
+        return next;
+      });
+    },
+    [articulationOpts.symmetry, pauseMotionForManualEdit]
+  );
+
+  const handleArticulationOptsChange = useCallback((partial: Partial<ArticulationOptions>) => {
+    setArticulationOpts((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  const handleResetArticulationJoint = useCallback(
+    (jointId: string) => {
+      pauseMotionForManualEdit();
+      setActiveArticulationPresetId(null);
+      setArticulationDofs((prev) => {
+        const next = { ...prev };
+        for (const d of ANATOMICAL_DOFS) {
+          if (d.jointId === jointId) next[d.id] = d.defaultVal;
+        }
+        return next;
+      });
+    },
+    [pauseMotionForManualEdit]
+  );
+
+  const handleResetArticulationAll = useCallback(() => {
+    setActiveMotionClip(null);
+    setMotionPlaying(false);
+    setMotionTime(0);
+    engineRef.current?.setArticulationMotionClip(null);
+    setArticulationDofs(createNeutralDofMap());
+    setMuscleContractions({});
+    setPinnedMuscleId(null);
+    setActiveArticulationPresetId('anatomical-neutral');
+    engineRef.current?.flyToPreset('front');
+  }, []);
+
+  const handleMuscleContractionChange = useCallback(
+    (actuator: MuscleActuatorDef, pct: number, side: MuscleActuatorSide) => {
+      const prevPct = muscleContractions[actuator.id] ?? 0;
+      const deltaRatio = (pct - prevPct) / 100;
+      setMuscleContractions((prev) => ({ ...prev, [actuator.id]: pct }));
+      if (Math.abs(deltaRatio) < 1e-5) return;
+
+      setActiveArticulationPresetId(null);
+      setArticulationDofs((prev) => {
+        const next = { ...prev };
+        const clamp = articulationOpts.romClamp;
+        const applyDelta = (dofId: string, dDeg: number) => {
+          const def = DOF_BY_ID[dofId];
+          if (!def) return;
+          const cur = next[dofId] ?? def.defaultVal;
+          const raw = cur + dDeg;
+          next[dofId] = clamp ? Math.max(def.min, Math.min(def.max, raw)) : raw;
+        };
+
+        for (const eff of actuator.effects) {
+          if (eff.dofTemplate.includes('{side}')) {
+            if (side === 'both' || side === 'left') {
+              applyDelta(eff.dofTemplate.replace('{side}', 'l'), deltaRatio * eff.deltaDeg);
+            }
+            if (side === 'both' || side === 'right') {
+              applyDelta(eff.dofTemplate.replace('{side}', 'r'), deltaRatio * eff.deltaDeg);
+            }
+          } else if (eff.sideSign) {
+            // Contralateral / ipsilateral axial torques cancel when both sides contract equally
+            if (side === 'left') {
+              applyDelta(eff.dofTemplate, deltaRatio * eff.deltaDeg * eff.sideSign);
+            } else if (side === 'right') {
+              applyDelta(eff.dofTemplate, -deltaRatio * eff.deltaDeg * eff.sideSign);
+            }
+          } else {
+            const scale = actuator.bilateral && side !== 'both' ? 0.6 : 1.0;
+            applyDelta(eff.dofTemplate, deltaRatio * eff.deltaDeg * scale);
+          }
+        }
+        return next;
+      });
+    },
+    [muscleContractions, articulationOpts.romClamp]
+  );
+
+  const handleResetMuscles = useCallback(() => {
+    setMuscleContractions({});
+    setArticulationDofs(createNeutralDofMap());
+    setPinnedMuscleId(null);
+    setActiveArticulationPresetId('anatomical-neutral');
+  }, []);
+
+  const handleApplyArticulationPreset = useCallback(
+    (preset: BuiltInArticulationPreset) => {
+      pauseMotionForManualEdit();
+      const base = createNeutralDofMap();
+      for (const [k, v] of Object.entries(preset.dofs)) {
+        if (typeof v === 'number') base[k] = v;
+      }
+      setArticulationDofs(base);
+      setMuscleContractions({});
+      setPinnedMuscleId(null);
+      setActiveArticulationPresetId(preset.id);
+    },
+    [pauseMotionForManualEdit]
+  );
+
+  const handleArticulationMirror = useCallback((dir: 'l2r' | 'r2l' | 'swap') => {
+    setActiveArticulationPresetId(null);
+    setArticulationDofs((prev) => {
+      const next = { ...prev };
+      if (dir === 'l2r') {
+        for (const d of ANATOMICAL_DOFS) {
+          if (d.side === 'left' && d.mirrorId) {
+            next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
+          }
+        }
+      } else if (dir === 'r2l') {
+        for (const d of ANATOMICAL_DOFS) {
+          if (d.side === 'right' && d.mirrorId) {
+            next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
+          }
+        }
+      } else {
+        // Swap L <-> R and negate axial yaw / lateral tilt
+        for (const d of ANATOMICAL_DOFS) {
+          if (d.side === 'left' && d.mirrorId) {
+            const lVal = prev[d.id] ?? d.defaultVal;
+            const rVal = prev[d.mirrorId] ?? d.defaultVal;
+            next[d.id] = rVal * (d.mirrorSign ?? 1);
+            next[d.mirrorId] = lVal * (d.mirrorSign ?? 1);
+          } else if (d.side === 'center' && d.mirrorId === d.id && d.mirrorSign === -1) {
+            next[d.id] = -(prev[d.id] ?? d.defaultVal);
+          }
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSaveCustomArticulationPose = useCallback(
+    (name: string) => {
+      const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+      const newPose: CustomArticulationPose = {
+        id,
+        name,
+        dofs: { ...articulationDofs },
+        createdAt: new Date().toISOString(),
+      };
+      setCustomArticulationPoses((prev) => [newPose, ...prev]);
+      setActiveArticulationPresetId(`custom:${id}`);
+    },
+    [articulationDofs]
+  );
+
+  const handleLoadCustomArticulationPose = useCallback((pose: CustomArticulationPose) => {
+    setArticulationDofs(normalizeLoadedDofs(pose.dofs));
+    setMuscleContractions({});
+    setPinnedMuscleId(null);
+    setActiveArticulationPresetId(`custom:${pose.id}`);
+  }, []);
+
+  const handleDeleteCustomArticulationPose = useCallback((id: string) => {
+    setCustomArticulationPoses((prev) => prev.filter((p) => p.id !== id));
+    setActiveArticulationPresetId((prev) => (prev === `custom:${id}` ? null : prev));
+  }, []);
+
+  const handleImportCustomArticulationPoses = useCallback((imported: CustomArticulationPose[]) => {
+    setCustomArticulationPoses((prev) => {
+      const seen = new Set(prev.map((p) => p.id));
+      const merged = [...prev];
+      for (const p of imported) {
+        if (!seen.has(p.id)) {
+          merged.unshift(p);
+          seen.add(p.id);
+        }
+      }
+      return merged;
+    });
+  }, []);
+
+  const handleCaptureArticulationPng = useCallback(() => {
+    const dataUrl = engineRef.current?.captureSnapshot(false);
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `open-anato-articulation-${activeArticulationPresetId || 'custom'}.png`;
+    a.click();
+  }, [activeArticulationPresetId]);
+
+  // ===================== 74-DOF MOTION CLIP HANDLERS =====================
+  const handleSelectMotionClip = useCallback(
+    (clip: OpenAnatoMotionClip) => {
+      setActiveMotionClip(clip);
+      setMotionTime(0);
+      setMotionPlaying(true);
+      setActiveArticulationPresetId(null);
+      setMuscleContractions({});
+      engineRef.current?.setArticulationMotionClip(clip, {
+        autoPlay: true,
+        speed: motionSpeed,
+        loop: motionLoop,
+        mirrored: motionMirrored,
+        startTime: 0,
+      });
+    },
+    [motionSpeed, motionLoop, motionMirrored]
+  );
+
+  const handleStopMotionClip = useCallback(() => {
+    const snap = engineRef.current?.getCurrentArticulationDofs();
+    if (snap) setArticulationDofs(snap);
+    setActiveMotionClip(null);
+    setMotionPlaying(false);
+    setMotionTime(0);
+    engineRef.current?.setArticulationMotionClip(null);
+  }, []);
+
+  const handleToggleMotionPlay = useCallback(() => {
+    if (!activeMotionClip) return;
+    setMotionPlaying((prev) => {
+      const next = !prev;
+      engineRef.current?.setArticulationMotionPlaying(next);
+      return next;
+    });
+  }, [activeMotionClip]);
+
+  const handleScrubMotion = useCallback((timeSec: number) => {
+    setMotionPlaying(false);
+    engineRef.current?.setArticulationMotionPlaying(false);
+    setMotionTime(timeSec);
+    engineRef.current?.scrubArticulationMotion(timeSec);
+  }, []);
+
+  const handleStepMotionFrame = useCallback(
+    (deltaFrames: number) => {
+      if (!activeMotionClip) return;
+      const dur = getMotionDuration(activeMotionClip);
+      const stepSec = deltaFrames / Math.max(1, activeMotionClip.fps);
+      const rawNext = motionTime + stepSec;
+      const next = motionLoop
+        ? ((rawNext % dur) + dur) % dur
+        : Math.max(0, Math.min(dur, rawNext));
+      handleScrubMotion(next);
+    },
+    [activeMotionClip, motionTime, motionLoop, handleScrubMotion]
+  );
+
+  const handleMotionSpeedChange = useCallback((sp: number) => {
+    setMotionSpeed(sp);
+    engineRef.current?.setArticulationMotionSpeed(sp);
+  }, []);
+
+  const handleToggleMotionLoop = useCallback(() => {
+    setMotionLoop((prev) => {
+      const next = !prev;
+      engineRef.current?.setArticulationMotionLoop(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleMotionMirror = useCallback(() => {
+    setMotionMirrored((prev) => {
+      const next = !prev;
+      engineRef.current?.setArticulationMotionMirrored(next);
+      return next;
+    });
+  }, []);
+
+  const handleImportMotionClips = useCallback(
+    (clips: OpenAnatoMotionClip[]) => {
+      if (clips.length === 0) return;
+      setImportedMotions((prev) => {
+        const byId = new Map<string, OpenAnatoMotionClip>();
+        for (const c of clips) byId.set(c.id, c);
+        for (const p of prev) if (!byId.has(p.id)) byId.set(p.id, p);
+        return Array.from(byId.values());
+      });
+      const first = clips[0];
+      setMotionImportNotice({
+        ok: true,
+        text: `✓ ${first.name} (${first.frames.length}f · ${first.fps}fps · ${first.dofIds.length} DOF)`,
+      });
+      if (atlasMode !== 'articulation') {
+        handleAtlasModeChange('articulation');
+      }
+      setActiveMotionClip(first);
+      setMotionTime(0);
+      setMotionPlaying(true);
+      setActiveArticulationPresetId(null);
+      setMuscleContractions({});
+      engineRef.current?.setArticulationMotionClip(first, {
+        autoPlay: true,
+        speed: motionSpeed,
+        loop: motionLoop,
+        mirrored: motionMirrored,
+        startTime: 0,
+      });
+    },
+    [atlasMode, handleAtlasModeChange, motionSpeed, motionLoop, motionMirrored]
+  );
+
+  const handleDeleteImportedMotion = useCallback((id: string) => {
+    setImportedMotions((prev) => prev.filter((c) => c.id !== id));
+    setActiveMotionClip((prev) => {
+      if (prev?.id === id) {
+        engineRef.current?.setArticulationMotionClip(null);
+        setMotionPlaying(false);
+        setMotionTime(0);
+        return null;
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleSaveCurrentMotionFrameAsPose = useCallback(() => {
+    if (!activeMotionClip) return;
+    const snap = engineRef.current?.getCurrentArticulationDofs() ?? articulationDofs;
+    const fIdx = Math.min(activeMotionClip.frames.length - 1, Math.round(motionTime * activeMotionClip.fps)) + 1;
+    const poseName = `${getLocalizedMotionName(activeMotionClip, lang)} #F${fIdx}`;
+    const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+    const newPose: CustomArticulationPose = {
+      id,
+      name: poseName,
+      dofs: { ...snap },
+      createdAt: new Date().toISOString(),
+    };
+    setCustomArticulationPoses((prev) => [newPose, ...prev]);
+    setMotionImportNotice({ ok: true, text: `✓ ${poseName}` });
+  }, [activeMotionClip, articulationDofs, motionTime, lang]);
+
+  const handleViewportDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      setIsDraggingMotionFile(false);
+      const file = e.dataTransfer.files?.[0];
+      if (!file || !file.name.toLowerCase().endsWith('.json')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          const fallbackName = file.name.replace(/\.openanato-motion\.json$/i, '').replace(/\.json$/i, '');
+          const clips = parseOpenAnatoMotionJson(parsed, fallbackName);
+          if (clips.length > 0) {
+            handleImportMotionClips(clips);
+          } else {
+            setMotionImportNotice({ ok: false, text: UI_STRINGS[lang].articulation.motionInvalidFile });
+          }
+        } catch {
+          setMotionImportNotice({ ok: false, text: UI_STRINGS[lang].articulation.motionInvalidFile });
+        }
+      };
+      reader.readAsText(file);
+    },
+    [handleImportMotionClips, lang]
+  );
+
+  // ===================== POSE STUDIO HANDLERS =====================
+  const handleSelectPose = useCallback(
+    (pose: PoseItem, customNorm?: number, randomizeAngle = false) => {
+      const targetNorm = customNorm !== undefined ? customNorm : pose.bestFrame;
+      setActivePose(pose);
+      setPoseNormTime(targetNorm);
+      setPosePlaying(false);
+      engineRef.current?.loadPose(pose.id, targetNorm, false);
+      if (randomizeAngle) {
+        engineRef.current?.randomizeCroquisCamera();
+      }
+    },
+    []
+  );
+
+  const handleRandomPose = useCallback(
+    (randomizeCamera = true) => {
+      const pool =
+        poseCategory === 'ALL'
+          ? POSES_DB.filter((p) => p.id !== 'rest-pose')
+          : POSES_DB.filter((p) => p.category === poseCategory);
+      if (pool.length === 0) return;
+      const candidates = pool.length > 1 ? pool.filter((p) => p.id !== activePose.id) : pool;
+      const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      const jitter = (Math.random() - 0.5) * 0.28;
+      const norm = Math.max(0.08, Math.min(0.92, chosen.bestFrame + jitter));
+      handleSelectPose(chosen, norm, randomizeCamera);
+    },
+    [poseCategory, activePose.id, handleSelectPose]
+  );
+
+  const handleTogglePosePlay = useCallback(() => {
+    setPosePlaying((prev) => {
+      const next = !prev;
+      engineRef.current?.setPosePlaying(next);
+      return next;
+    });
+  }, []);
+
+  const handleScrubPose = useCallback((norm: number) => {
+    setPosePlaying(false);
+    engineRef.current?.setPosePlaying(false);
+    setPoseNormTime(norm);
+    engineRef.current?.scrubPose(norm);
+  }, []);
+
+  const handleStepPoseFrame = useCallback(
+    (delta: number) => {
+      const next = (poseNormTime + delta + 1) % 1;
+      handleScrubPose(next);
+    },
+    [poseNormTime, handleScrubPose]
+  );
+
+  const handlePoseSpeedChange = useCallback((sp: number) => {
+    setPoseSpeed(sp);
+    engineRef.current?.setPoseSpeed(sp);
+  }, []);
+
+  const handleMannequinGender = useCallback((g: MannequinGender) => {
+    setMannequinGender(g);
+    engineRef.current?.setMannequinGender(g);
+  }, []);
+
+  const handleMannequinShader = useCallback((s: MannequinShader) => {
+    setMannequinShader(s);
+    engineRef.current?.setMannequinShader(s);
+  }, []);
+
+  const handleToggleMirror = useCallback(() => {
+    setPoseMirrored((prev) => {
+      const next = !prev;
+      engineRef.current?.setPoseMirrored(next);
+      return next;
+    });
+  }, []);
+
+  const handleTogglePoseSkeleton = useCallback(() => {
+    setShowPoseSkeleton((prev) => {
+      const next = !prev;
+      engineRef.current?.setShowPoseSkeleton(next);
+      return next;
+    });
+  }, []);
+
+  const handleLightingChange = useCallback((l: StudioLighting) => {
+    setLighting(l);
+    engineRef.current?.setLighting(l);
+  }, []);
+
+  const handleFovChange = useCallback((nextFov: number) => {
+    setFov(nextFov);
+    engineRef.current?.setFov(nextFov);
+  }, []);
+
+  const handlePoseTweaksChange = useCallback((tw: PoseTweaks) => {
+    setPoseTweaks(tw);
+    engineRef.current?.setPoseTweaks(tw);
+  }, []);
+
+  const handleCapturePng = useCallback(() => {
+    const dataUrl = engineRef.current?.captureSnapshot(grayscaleStudy);
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `open-anato-${activePose.id}-${Math.round(poseNormTime * 100)}${grayscaleStudy ? '-bw' : ''}.png`;
+    a.click();
+  }, [activePose.id, poseNormTime, grayscaleStudy]);
+
+  // Croquis Timer Controls & Interval
+  const handleStartCroquis = useCallback(
+    (seconds: number) => {
+      setCroquis({
+        active: true,
+        paused: false,
+        intervalSec: seconds,
+        remainingSec: seconds,
+        completedCount: 0,
+      });
+      handleRandomPose(true);
+    },
+    [handleRandomPose]
+  );
+
+  useEffect(() => {
+    if (!croquis.active || croquis.paused || atlasMode !== 'pose-studio') return;
+    const id = window.setInterval(() => {
+      setCroquis((prev) => {
+        if (!prev.active || prev.paused) return prev;
+        if (prev.remainingSec <= 1) {
+          handleRandomPose(true);
+          return {
+            ...prev,
+            remainingSec: prev.intervalSec,
+            completedCount: prev.completedCount + 1,
+          };
+        }
+        return { ...prev, remainingSec: prev.remainingSec - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [croquis.active, croquis.paused, atlasMode, handleRandomPose]);
+
+  // ===================== ANATOMY HANDLERS =====================
+  const handleSelectItemFromUI = useCallback((item: SceneItem, focus = true) => {
+    setSelectedItem(item);
+    setNoteDraftStructure(item);
+    if (focus) {
+      engineRef.current?.focusItem(item.uid);
+    }
+  }, []);
+
+  const handleSelectByInfoId = useCallback(
+    (infoId: string) => {
+      const found =
+        items.find((it) => it.infoId === infoId && it.side !== 'right') ||
+        items.find((it) => it.infoId === infoId);
+      if (found) {
+        handleSelectItemFromUI(found, true);
+      }
+    },
+    [items, handleSelectItemFromUI]
+  );
+
+  const handleHideSelected = useCallback(() => {
+    if (!selectedItem) return;
+    const uid = selectedItem.uid;
+    setHiddenOrder((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
+    if (isolatedUid === uid) setIsolatedUid(null);
+    setSelectedItem(null);
+  }, [selectedItem, isolatedUid]);
+
+  const handleUndoHide = useCallback(() => {
+    setHiddenOrder((prev) => prev.slice(0, -1));
+  }, []);
+
+  const handleResetAll = useCallback(() => {
+    setSelectedItem(null);
+    setIsolatedUid(null);
+    setHiddenOrder([]);
+    setMuscleOpacity(1);
+    setShowMuscles(true);
+    setShowBones(true);
+    setShowNeutralSkin(true);
+    setClipMode('none');
+    setActiveKinesiology(null);
+    setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
+    setQuizFeedback(null);
+    engineRef.current?.flyToPreset('front');
+  }, []);
+
+  const handleSelectKinesiology = useCallback((preset: KinesiologyPreset | null) => {
+    setActiveKinesiology(preset);
+    if (preset) {
+      setLeftTab('kinesiology');
+      setIsolatedUid(null);
+      setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
+      engineRef.current?.flyToPosition(preset.cameraPreset.position, preset.cameraPreset.target);
+    }
+  }, []);
+
+  // Quiz Handlers
+  const handleStartQuiz = useCallback(
+    (mode: 'name' | 'locate') => {
+      setActiveKinesiology(null);
+      setSelectedItem(null);
+      setIsolatedUid(null);
+      setHiddenOrder([]);
+      setQuizFeedback(null);
+      const q = pickQuizQuestion(items, mode);
+      if (!q) return;
+      setQuiz({
+        active: true,
+        mode,
+        targetItem: q.target,
+        options: q.options,
+        answered: false,
+        wasCorrect: null,
+        score: 0,
+        streak: 0,
+        total: 0,
+        showHint: false,
+      });
+    },
+    [items, pickQuizQuestion]
+  );
+
+  const handleAnswerNameQuiz = useCallback((optionUid: string) => {
+    setQuiz((prev) => {
+      if (!prev.targetItem || prev.answered) return prev;
+      const opt = prev.options.find((o) => o.uid === optionUid);
+      const isRight = opt?.infoId === prev.targetItem.infoId;
+      setQuizFeedback({ uid: prev.targetItem.uid, correct: isRight });
+      return {
+        ...prev,
+        answered: true,
+        wasCorrect: isRight,
+        score: prev.score + (isRight ? 1 : 0),
+        streak: isRight ? prev.streak + 1 : 0,
+        total: prev.total + 1,
+      };
+    });
+  }, []);
+
+  const handleNextQuizQuestion = useCallback(() => {
+    setQuizFeedback(null);
+    const q = pickQuizQuestion(items, quiz.mode);
+    if (!q) return;
+    setQuiz((prev) => ({
+      ...prev,
+      targetItem: q.target,
+      options: q.options,
+      answered: false,
+      wasCorrect: null,
+      showHint: false,
+    }));
+  }, [items, quiz.mode, pickQuizQuestion]);
+
+  // Notes & Bookmark handlers
+  const isSelectedBookmarked = useMemo(() => {
+    if (!selectedItem) return false;
+    return notes.some((n) => n.structureId === selectedItem.infoId && n.bookmarked);
+  }, [notes, selectedItem]);
+
+  const handleToggleBookmark = useCallback(() => {
+    if (!selectedItem) return;
+    const loc = getLocalizedStructure(selectedItem.info, lang);
+    const ui = UI_STRINGS[lang];
+    setNotes((prev) => {
+      const existing = prev.find((n) => n.structureId === selectedItem.infoId && n.bookmarked);
+      if (existing) {
+        return prev.filter((n) => n.id !== existing.id);
+      }
+      const newNote: StudyNote = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        structureId: selectedItem.infoId,
+        structureName: loc.name,
+        folder: loc.groupLabel || ui.noteFolderBookmark,
+        content: `${ui.forceVectorOrigin}: ${loc.origin}\n${ui.forceVectorInsertion}: ${loc.insertion}`,
+        bookmarked: true,
+        updatedAt: new Date().toISOString(),
+      };
+      return [newNote, ...prev];
+    });
+  }, [selectedItem, lang]);
+
+  const handleSaveNote = useCallback((data: Omit<StudyNote, 'id' | 'updatedAt'>, editId?: string) => {
+    setNotes((prev) => {
+      if (editId) {
+        return prev.map((n) => (n.id === editId ? { ...n, ...data, updatedAt: new Date().toISOString() } : n));
+      }
+      const item: StudyNote = {
+        ...data,
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        updatedAt: new Date().toISOString(),
+      };
+      return [item, ...prev];
+    });
+  }, []);
+
+  const handleToggleOrtho = useCallback(() => {
+    setIsOrtho((prev) => {
+      const next = !prev;
+      engineRef.current?.setProjection(next);
+      return next;
+    });
+  }, []);
+
+  const handleClipModeChange = useCallback((nextMode: 'none' | 'axial' | 'sagittal') => {
+    setClipMode(nextMode);
+    if (nextMode === 'axial') setClipValue(1.35);
+    else if (nextMode === 'sagittal') setClipValue(0.0);
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (atlasMode === 'pose-studio') {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          handleTogglePosePlay();
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          handleStepPoseFrame(-0.03);
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          handleStepPoseFrame(0.03);
+          return;
+        }
+        if (e.key.toLowerCase() === 'n') {
+          handleRandomPose(true);
+          return;
+        }
+      }
+
+      const key = e.key.toLowerCase();
+      if (atlasMode === 'articulation') {
+        if (activeMotionClip) {
+          if (e.code === 'Space') {
+            e.preventDefault();
+            handleToggleMotionPlay();
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            handleStepMotionFrame(-1);
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            handleStepMotionFrame(1);
+            return;
+          }
+        }
+        if (key === 'g') {
+          setArticulationOpts((prev) => ({ ...prev, gizmoEnabled: !prev.gizmoEnabled }));
+          return;
+        }
+        if (key === 'f' && articulationSelectedBone) {
+          engineRef.current?.focusArticulationBone(articulationSelectedBone);
+          return;
+        }
+        if (key === 'r') {
+          handleResetArticulationAll();
+          return;
+        }
+        if (key === 'escape') {
+          setArticulationSelectedBone(null);
+          setPinnedMuscleId(null);
+          setShowAboutModal(false);
+          return;
+        }
+      }
+
+      if (key === 'h') {
+        handleHideSelected();
+      } else if (key === 'i' && selectedItem) {
+        setIsolatedUid((prev) => (prev === selectedItem.uid ? null : selectedItem.uid));
+      } else if (key === 'f' && selectedItem) {
+        engineRef.current?.focusItem(selectedItem.uid);
+      } else if (key === 'z') {
+        handleUndoHide();
+      } else if (key === 'r') {
+        if (atlasMode === 'pose-studio') engineRef.current?.flyToPreset('front');
+        else handleResetAll();
+      } else if (key === 'escape') {
+        setSelectedItem(null);
+        setIsolatedUid(null);
+        setActiveKinesiology(null);
+        setShowAboutModal(false);
+      } else if (['1', '2', '3', '4', '5', '6'].includes(key)) {
+        const presets: CameraPresetKey[] = ['front', 'back', 'left', 'right', 'top', 'iso'];
+        engineRef.current?.flyToPreset(presets[parseInt(key, 10) - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    atlasMode,
+    articulationSelectedBone,
+    activeMotionClip,
+    handleToggleMotionPlay,
+    handleStepMotionFrame,
+    handleResetArticulationAll,
+    handleHideSelected,
+    handleUndoHide,
+    handleResetAll,
+    selectedItem,
+    handleTogglePosePlay,
+    handleStepPoseFrame,
+    handleRandomPose,
+  ]);
+
+  const hideTooltipForQuiz = quiz.active && !quiz.answered;
+  const hoverLoc = hoverInfo ? getLocalizedStructure(hoverInfo.item.info, lang) : null;
+  const formatClock = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  return (
+    <div
+      className="relative w-screen h-screen overflow-hidden studio-viewport select-none"
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          if (!isDraggingMotionFile) setIsDraggingMotionFile(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingMotionFile(false);
+      }}
+      onDrop={handleViewportDrop}
+    >
+      {isDraggingMotionFile && (
+        <div className="fixed inset-0 z-50 bg-violet-950/75 backdrop-blur-sm border-4 border-dashed border-violet-400 flex items-center justify-center pointer-events-none">
+          <div className="glass-panel px-6 py-4 rounded-2xl border border-violet-400/60 flex items-center gap-3 shadow-2xl">
+            <Film className="w-6 h-6 text-violet-300 animate-bounce" />
+            <span className="text-sm font-bold text-white">{t.articulation.motionDropOverlay}</span>
+          </div>
+        </div>
+      )}
+      {/* Full-bleed 3D WebGL Viewport (optional grayscale value-study filter) */}
+      <div
+        ref={viewportRef}
+        className="absolute inset-0 w-full h-full transition-[filter] duration-200"
+        style={grayscaleStudy ? { filter: 'grayscale(1) contrast(1.14)' } : undefined}
+      />
+
+      {/* 2D Art Composition Guide Overlay (Rule of Thirds / 8-Heads / Diagonal) */}
+      {guideOverlay !== 'none' && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+          preserveAspectRatio="none"
+          viewBox="0 0 100 100"
+        >
+          {guideOverlay === 'thirds' && (
+            <g stroke="rgba(56, 189, 248, 0.35)" strokeWidth="0.18">
+              <line x1="33.33" y1="0" x2="33.33" y2="100" />
+              <line x1="66.66" y1="0" x2="66.66" y2="100" />
+              <line x1="0" y1="33.33" x2="100" y2="33.33" />
+              <line x1="0" y1="66.66" x2="100" y2="66.66" />
+              <line x1="50" y1="0" x2="50" y2="100" strokeDasharray="0.8 0.8" stroke="rgba(244, 63, 94, 0.3)" />
+            </g>
+          )}
+          {guideOverlay === 'heads' && (
+            <g>
+              {Array.from({ length: 9 }).map((_, idx) => {
+                const y = 12 + idx * 9.5;
+                return (
+                  <g key={idx}>
+                    <line
+                      x1="34"
+                      y1={y}
+                      x2="66"
+                      y2={y}
+                      stroke={idx === 0 || idx === 4 || idx === 8 ? 'rgba(244, 63, 94, 0.55)' : 'rgba(251, 191, 36, 0.35)'}
+                      strokeWidth={idx === 0 || idx === 4 || idx === 8 ? '0.24' : '0.15'}
+                      strokeDasharray={idx === 4 ? undefined : '0.8 0.6'}
+                    />
+                    {idx < 8 && (
+                      <text x="66.8" y={y + 5.3} fill="rgba(251, 191, 36, 0.7)" fontSize="1.6" fontFamily="monospace">
+                        {idx + 1}H
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+              <line x1="50" y1="10" x2="50" y2="90" stroke="rgba(16, 185, 129, 0.38)" strokeWidth="0.18" />
+            </g>
+          )}
+          {guideOverlay === 'diagonal' && (
+            <g stroke="rgba(167, 139, 250, 0.35)" strokeWidth="0.18">
+              <line x1="0" y1="0" x2="100" y2="100" />
+              <line x1="100" y1="0" x2="0" y2="100" />
+              <line x1="50" y1="0" x2="50" y2="100" strokeDasharray="1 1" />
+              <line x1="0" y1="50" x2="100" y2="50" strokeDasharray="1 1" />
+            </g>
+          )}
+        </svg>
+      )}
+
+      {/* Loading Overlay */}
+      {loading.active && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#080b11]/80 backdrop-blur-md">
+          <div className="glass-panel px-7 py-6 rounded-2xl w-80 text-center space-y-3 shadow-2xl">
+            <Loader2 className="w-8 h-8 text-rose-400 animate-spin mx-auto" />
+            <div className="text-sm font-bold text-white">{t.loadingTitle}</div>
+            <p className="text-xs text-slate-400">
+              {lang === 'ko' && loading.status ? loading.status : t.loadingSwitch}
+            </p>
+            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
+                style={{ width: `${Math.max(8, loading.progress)}%` }}
+              />
+            </div>
+            <div className="text-[11px] font-mono-code text-rose-300">{loading.progress}%</div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Croquis Timer HUD */}
+      {croquis.active && atlasMode === 'pose-studio' && (
+        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-30 glass-panel px-4 py-2 rounded-2xl shadow-2xl border border-emerald-500/40 flex items-center gap-3 pointer-events-auto">
+          <Timer className="w-4 h-4 text-emerald-400 animate-pulse" />
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-lg font-bold font-mono-code leading-none ${
+                  croquis.remainingSec <= 10 ? 'text-rose-400' : 'text-white'
+                }`}
+              >
+                {formatClock(croquis.remainingSec)}
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 whitespace-nowrap">
+                {t.croquisDoneCount(croquis.completedCount)}
+              </span>
+            </div>
+            <div className="w-32 h-1 rounded-full bg-slate-800 overflow-hidden mt-1">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-500"
+                style={{ width: `${(croquis.remainingSec / croquis.intervalSec) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setCroquis((prev) => ({ ...prev, paused: !prev.paused }))}
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+            >
+              {croquis.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              onClick={() => {
+                handleRandomPose(true);
+                setCroquis((prev) => ({ ...prev, remainingSec: prev.intervalSec }));
+              }}
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setCroquis((prev) => ({ ...prev, active: false }))}
+              className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating UI Overlay Shell */}
+      <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 gap-3">
+        {/* Top Header */}
+        <TopHeaderBar
+          lang={lang}
+          onLangChange={setLang}
+          atlasMode={atlasMode}
+          onAtlasModeChange={handleAtlasModeChange}
+          onOpenAbout={() => setShowAboutModal(true)}
+          structureCount={items.length}
+        />
+
+        {/* Middle Row */}
+        {atlasMode === 'pose-studio' ? (
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+            <PoseStudioSidebar
+              lang={lang}
+              activePose={activePose}
+              selectedCategory={poseCategory}
+              onCategoryChange={setPoseCategory}
+              onSelectPose={(p) => handleSelectPose(p)}
+              onRandomPose={() => handleRandomPose(true)}
+              croquisActive={croquis.active}
+              onStartCroquis={handleStartCroquis}
+              onStopCroquis={() => setCroquis((prev) => ({ ...prev, active: false }))}
+            />
+            <PoseStudioInspector
+              lang={lang}
+              activePose={activePose}
+              gender={mannequinGender}
+              onGenderChange={handleMannequinGender}
+              shader={mannequinShader}
+              onShaderChange={handleMannequinShader}
+              mirrored={poseMirrored}
+              onToggleMirror={handleToggleMirror}
+              showSkeleton={showPoseSkeleton}
+              onToggleSkeleton={handleTogglePoseSkeleton}
+              grayscale={grayscaleStudy}
+              onToggleGrayscale={() => setGrayscaleStudy((v) => !v)}
+              guideOverlay={guideOverlay}
+              onGuideOverlayChange={setGuideOverlay}
+              fov={fov}
+              onFovChange={handleFovChange}
+              lighting={lighting}
+              onLightingChange={handleLightingChange}
+              tweaks={poseTweaks}
+              onTweaksChange={handlePoseTweaksChange}
+              onResetTweaks={() => handlePoseTweaksChange(DEFAULT_TWEAKS)}
+              onCapturePng={handleCapturePng}
+            />
+          </div>
+        ) : atlasMode === 'articulation' ? (
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+            <ArticulationSidebar
+              lang={lang}
+              dofs={articulationDofs}
+              options={articulationOpts}
+              selectedBone={articulationSelectedBone}
+              muscleContractions={muscleContractions}
+              muscleSide={muscleSide}
+              activePresetId={activeArticulationPresetId}
+              customPoses={customArticulationPoses}
+              importedMotions={importedMotions}
+              activeMotionClip={activeMotionClip}
+              motionPlaying={motionPlaying}
+              motionSpeed={motionSpeed}
+              motionLoop={motionLoop}
+              motionMirrored={motionMirrored}
+              motionImportNotice={motionImportNotice}
+              onDofChange={handleArticulationDofChange}
+              onBatchDofChange={handleArticulationBatchDofChange}
+              onOptionsChange={handleArticulationOptsChange}
+              onSelectBone={(bId) => setArticulationSelectedBone(bId)}
+              onMuscleSideChange={setMuscleSide}
+              onMuscleContractionChange={handleMuscleContractionChange}
+              onHoverMuscle={setHoveredMuscleId}
+              onResetMuscles={handleResetMuscles}
+              onApplyPreset={handleApplyArticulationPreset}
+              onMirror={handleArticulationMirror}
+              onResetAll={handleResetArticulationAll}
+              onSaveCustomPose={handleSaveCustomArticulationPose}
+              onLoadCustomPose={handleLoadCustomArticulationPose}
+              onDeleteCustomPose={handleDeleteCustomArticulationPose}
+              onImportCustomPoses={handleImportCustomArticulationPoses}
+              onSelectMotionClip={handleSelectMotionClip}
+              onStopMotionClip={handleStopMotionClip}
+              onToggleMotionPlay={handleToggleMotionPlay}
+              onMotionSpeedChange={handleMotionSpeedChange}
+              onToggleMotionLoop={handleToggleMotionLoop}
+              onToggleMotionMirror={handleToggleMotionMirror}
+              onImportMotionClips={handleImportMotionClips}
+              onDeleteImportedMotion={handleDeleteImportedMotion}
+              onMotionImportError={(msg) => setMotionImportNotice({ ok: false, text: msg })}
+              onSaveCurrentMotionFrameAsPose={handleSaveCurrentMotionFrameAsPose}
+            />
+            <ArticulationInspector
+              lang={lang}
+              dofs={articulationDofs}
+              options={articulationOpts}
+              selectedBone={articulationSelectedBone}
+              telemetry={articulationTelemetry}
+              pinnedMuscleId={pinnedMuscleId}
+              onSelectBone={(bId) => setArticulationSelectedBone(bId)}
+              onFocusBone={(bId) => engineRef.current?.focusArticulationBone(bId)}
+              onDofChange={handleArticulationDofChange}
+              onResetJoint={handleResetArticulationJoint}
+              onOptionsChange={handleArticulationOptsChange}
+              onTogglePinMuscle={setPinnedMuscleId}
+              onCapturePng={handleCaptureArticulationPng}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+            <LeftSidebar
+              lang={lang}
+              activeTab={leftTab}
+              onTabChange={setLeftTab}
+              atlasMode={atlasMode}
+              items={items}
+              selectedUid={selectedItem?.uid || null}
+              hiddenUids={hiddenUids}
+              activeKinesiology={activeKinesiology}
+              onSelectItem={handleSelectItemFromUI}
+              onRestoreHidden={(uid) => setHiddenOrder((prev) => prev.filter((x) => x !== uid))}
+              onRestoreAllHidden={() => setHiddenOrder([])}
+              onSelectKinesiology={handleSelectKinesiology}
+              onSelectMuscleByInfoId={handleSelectByInfoId}
+              quiz={quiz}
+              onStartQuiz={handleStartQuiz}
+              onStopQuiz={() => {
+                setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
+                setQuizFeedback(null);
+              }}
+              onAnswerNameQuiz={handleAnswerNameQuiz}
+              onNextQuizQuestion={handleNextQuizQuestion}
+              onToggleQuizHint={() => setQuiz((prev) => ({ ...prev, showHint: true }))}
+              notes={notes}
+              noteDraftStructure={noteDraftStructure}
+              onSaveNote={handleSaveNote}
+              onDeleteNote={(id) => setNotes((prev) => prev.filter((n) => n.id !== id))}
+              onImportNotes={(imported) => setNotes(imported)}
+              onJumpToStructureId={handleSelectByInfoId}
+            />
+
+            {selectedItem && (
+              <AnatomyPlateCard
+                lang={lang}
+                item={selectedItem}
+                isIsolated={isolatedUid === selectedItem.uid}
+                isBookmarked={isSelectedBookmarked}
+                showForceVector={showForceVector}
+                onClose={() => {
+                  setSelectedItem(null);
+                  setIsolatedUid(null);
+                }}
+                onFocus={() => engineRef.current?.focusItem(selectedItem.uid)}
+                onToggleIsolate={() =>
+                  setIsolatedUid((prev) => (prev === selectedItem.uid ? null : selectedItem.uid))
+                }
+                onHide={handleHideSelected}
+                onToggleBookmark={handleToggleBookmark}
+                onOpenNote={() => {
+                  setNoteDraftStructure(selectedItem);
+                  setLeftTab('notes');
+                }}
+                onToggleForceVector={() => setShowForceVector((v) => !v)}
+                onSelectKinesiology={handleSelectKinesiology}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Bottom Dock */}
+        {atlasMode === 'pose-studio' ? (
+          <PoseTimelineDock
+            lang={lang}
+            poseName={getLocalizedPoseName(activePose, lang)}
+            playing={posePlaying}
+            onTogglePlay={handleTogglePosePlay}
+            normTime={poseNormTime}
+            duration={poseDuration}
+            onScrub={handleScrubPose}
+            onStepFrame={handleStepPoseFrame}
+            onJumpBestFrame={() => handleScrubPose(activePose.bestFrame)}
+            speed={poseSpeed}
+            onSpeedChange={handlePoseSpeedChange}
+            onRandomPose={() => handleRandomPose(true)}
+            isOrtho={isOrtho}
+            onToggleOrtho={handleToggleOrtho}
+            onCameraPreset={(p) => engineRef.current?.flyToPreset(p)}
+            onResetCamera={() => engineRef.current?.flyToPreset('front')}
+          />
+        ) : atlasMode === 'articulation' ? (
+          <ArticulationBottomDock
+            lang={lang}
+            isOrtho={isOrtho}
+            onToggleOrtho={handleToggleOrtho}
+            onCameraPreset={(p) => engineRef.current?.flyToPreset(p)}
+            options={articulationOpts}
+            onOptionsChange={handleArticulationOptsChange}
+            onResetAll={handleResetArticulationAll}
+            activeMotionClip={activeMotionClip}
+            motionPlaying={motionPlaying}
+            motionTime={motionTime}
+            motionSpeed={motionSpeed}
+            motionLoop={motionLoop}
+            onToggleMotionPlay={handleToggleMotionPlay}
+            onScrubMotion={handleScrubMotion}
+            onStepMotionFrame={handleStepMotionFrame}
+            onMotionSpeedChange={handleMotionSpeedChange}
+            onToggleMotionLoop={handleToggleMotionLoop}
+            onStopMotionClip={handleStopMotionClip}
+          />
+        ) : (
+          <BottomStudioDock
+            lang={lang}
+            atlasMode={atlasMode}
+            isOrtho={isOrtho}
+            onToggleOrtho={handleToggleOrtho}
+            onCameraPreset={(p) => engineRef.current?.flyToPreset(p)}
+            showMuscles={showMuscles}
+            onToggleMuscles={() => setShowMuscles((v) => !v)}
+            showBones={showBones}
+            onToggleBones={() => setShowBones((v) => !v)}
+            showNeutralSkin={showNeutralSkin}
+            onToggleNeutralSkin={() => setShowNeutralSkin((v) => !v)}
+            showForceVector={showForceVector}
+            onToggleForceVector={() => setShowForceVector((v) => !v)}
+            showJoints={showJoints}
+            onToggleJoints={() => setShowJoints((v) => !v)}
+            muscleOpacity={muscleOpacity}
+            onMuscleOpacityChange={setMuscleOpacity}
+            clipMode={clipMode}
+            onClipModeChange={handleClipModeChange}
+            clipValue={clipValue}
+            onClipValueChange={setClipValue}
+            hiddenCount={hiddenOrder.length}
+            onUndoHide={handleUndoHide}
+            onResetAll={handleResetAll}
+          />
+        )}
+      </div>
+
+      {/* Cursor-following Hover Tooltip (Anatomy modes) */}
+      {hoverInfo && hoverLoc && !loading.active && atlasMode !== 'pose-studio' && atlasMode !== 'articulation' && (
+        <div
+          className="fixed z-30 pointer-events-none glass-chip px-3 py-1.5 rounded-xl shadow-xl border border-sky-400/35 max-w-[270px]"
+          style={{
+            left: Math.min(hoverInfo.pos.x + 16, window.innerWidth - 285),
+            top: Math.max(hoverInfo.pos.y - 44, 12),
+          }}
+        >
+          {hideTooltipForQuiz ? (
+            <div className="text-xs font-semibold text-amber-300">{t.quizHoverMasked}</div>
+          ) : (
+            <>
+              <div className="text-xs font-bold text-white leading-tight">{hoverLoc.name}</div>
+              <div className="text-[10px] text-slate-300 flex items-center gap-1.5 mt-0.5">
+                {hoverLoc.alt && <span className="text-rose-300 truncate">{hoverLoc.alt}</span>}
+                {hoverLoc.alt && <span className="text-slate-500">·</span>}
+                {!hoverLoc.alt && hoverLoc.latin && (
+                  <>
+                    <span className="text-slate-400 font-mono-code truncate">{hoverLoc.latin}</span>
+                    <span className="text-slate-500">·</span>
+                  </>
+                )}
+                <span className="text-slate-400 shrink-0">{t.sideShort[hoverInfo.item.side]}</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Shortcuts & Open-Source Attribution Modal */}
+      {showAboutModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => setShowAboutModal(false)}
+        >
+          <div
+            className="glass-panel max-w-lg w-full rounded-2xl p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-700/60 pb-3">
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-rose-400" /> {t.modalTitle}
+              </h2>
+              <button
+                onClick={() => setShowAboutModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-semibold text-slate-300 mb-2">{t.modalShortcutsHeading}</h3>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {t.modalShortcuts.map(([k, d]) => (
+                  <div
+                    key={k}
+                    className="flex items-center gap-2 bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800"
+                  >
+                    <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-rose-300 font-mono-code text-[10px] border border-slate-700 whitespace-nowrap">
+                      {k}
+                    </kbd>
+                    <span className="text-slate-300 text-[11px]">{d}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-700/60 space-y-2 text-[11px] text-slate-300 leading-relaxed">
+              <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                <ShieldCheck className="w-4 h-4" /> {t.modalCreditsHeading}
+              </div>
+              <p>{t.modalAnatomyCredit}</p>
+              <p>{t.modalPoseCredit}</p>
+              <p>{t.modalMotionCredit}</p>
+              <p className="text-[10px] text-sky-300/90 pt-1 border-t border-slate-800">{t.modalStandardNote}</p>
+              <p className="text-[10px] text-slate-400">{t.modalDisclaimer}</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
