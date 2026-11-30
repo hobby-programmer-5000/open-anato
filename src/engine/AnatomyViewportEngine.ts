@@ -1318,19 +1318,20 @@ export class AnatomyViewportEngine {
         obj.userData.uid = uid;
       } else {
         const matName = clonedMats[0]?.name?.toLowerCase() || '';
-        const lname = (obj.parent?.name || obj.name).toLowerCase();
-        if (matName.includes('muscle') || matName.includes('tendon') || lname.includes('extensor') || lname.includes('iliotibial')) {
-          contextKind = 'muscle';
-        } else if (matName.includes('bone') || lname.includes('sternum') || lname.includes('atlas')) {
-          contextKind = 'bone';
-        } else if (matName.includes('cartilage')) {
-          contextKind = 'cartilage';
-        } else if (matName.includes('neutral') || lname.includes('surface')) {
+        const parentName = obj.parent && obj.parent !== group ? obj.parent.name : '';
+        const lname = `${obj.name} ${parentName}`.toLowerCase();
+        if (matName.includes('neutral') || lname.includes('surface')) {
           contextKind = 'skin';
           clonedMats.forEach((cm) => {
             cm.roughness = 0.72;
             cm.metalness = 0.04;
           });
+        } else if (matName.includes('muscle') || matName.includes('tendon') || lname.includes('extensor') || lname.includes('iliotibial')) {
+          contextKind = 'muscle';
+        } else if (matName.includes('cartilage')) {
+          contextKind = 'cartilage';
+        } else if (matName.includes('bone') || lname.includes('sternum') || lname.includes('atlas-c1')) {
+          contextKind = 'bone';
         } else {
           contextKind = 'bone';
         }
@@ -1639,6 +1640,7 @@ export class AnatomyViewportEngine {
         else if ((item.category === 'tendon' || item.category === 'bursa') && !st.showTendonsAndBursae) visible = false;
       } else {
         if (m.contextKind === 'bone' || m.contextKind === 'cartilage') visible = st.showBones;
+        else if (m.contextKind === 'muscle') visible = st.showMuscles;
         else if (m.contextKind === 'skin') visible = st.showNeutralSkin;
       }
       m.mesh.visible = visible;
