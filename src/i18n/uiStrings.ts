@@ -22,6 +22,8 @@ export interface ArticulationUiStrings {
   motionInvalidFile: string;
   motionDropOverlay: string;
   motionColabNote: string;
+  sourceBuiltin: string;
+  sourceCustom: string;
   regionAll: string;
   regionAxial: string;
   regionUpper: string;
@@ -101,6 +103,18 @@ export interface ArticulationUiStrings {
 }
 
 export interface UiStrings {
+  docTitle: string;
+  langSelectorLabel: string;
+  xrayLabel: string;
+  loadErrorTitle: string;
+  loadErrorRetry: string;
+  btnEdit: string;
+  btnDelete: string;
+  btnCancel: string;
+  btnClose: string;
+  btnUndoPeel: string;
+  noteExportJson: string;
+  noteImportJson: string;
   appSubtitleAnatomy: (count: number) => string;
   appSubtitlePose: (count: number) => string;
   appSubtitleArticulation: string;
@@ -279,6 +293,18 @@ export interface UiStrings {
 
 export const UI_STRINGS: Record<Lang, UiStrings> = {
   ko: {
+    docTitle: 'OpenAnato — 오픈소스 3D 인체 해부학 · 관절 · 포즈 스튜디오',
+    langSelectorLabel: '언어 선택',
+    xrayLabel: '투시',
+    loadErrorTitle: '3D 모델 로드 실패',
+    loadErrorRetry: '다시 시도',
+    btnEdit: '수정',
+    btnDelete: '삭제',
+    btnCancel: '취소',
+    btnClose: '닫기',
+    btnUndoPeel: '벗기기 취소',
+    noteExportJson: '노트 JSON 내보내기',
+    noteImportJson: '노트 JSON 불러오기',
     appSubtitleAnatomy: (c) => `오픈소스 3D 인체 해부학 · 운동학 시뮬레이터 (${c}개 구조 로드됨)`,
     appSubtitlePose: (c) => `CC0 3D 포즈 · 크로키 스튜디오 (${c}종 포즈 × 남·녀 × 프레임 스크럽)`,
     appSubtitleArticulation: '64-본 전신 해부학 자유 포즈·관절·손/발가락·근육 생체역학 스튜디오',
@@ -401,12 +427,14 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       motionPause: '일시정지',
       motionLoop: '반복',
       motionMirror: '좌우반전',
-      motionSaveFrame: '현재 프레임 → 포즈 저장',
-      motionExportClip: '모션 JSON 내보내기',
+      motionSaveFrame: '프레임 → 포즈',
+      motionExportClip: 'JSON 내보내기',
       motionCloseClip: '재생 종료',
       motionInvalidFile: '올바른 OpenAnato 74-DOF 모션 JSON 형식이 아닙니다.',
       motionDropOverlay: '여기에 .openanato-motion.json 파일을 놓으면 뼈·근육에 즉시 재생됩니다',
       motionColabNote: 'Colab GPU 노트북: colab/OpenAnato_Colab_Motion_Pipeline.ipynb',
+      sourceBuiltin: '기본 내장',
+      sourceCustom: '사용자 JSON',
       regionAll: '전신',
       regionAxial: '턱·목·척추',
       regionUpper: '어깨·팔·손',
@@ -606,6 +634,18 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   },
 
   en: {
+    docTitle: 'OpenAnato — Open-Source 3D Human Anatomy, Articulation & Pose Studio',
+    langSelectorLabel: 'Language Selector',
+    xrayLabel: 'X-ray',
+    loadErrorTitle: '3D Model Load Failed',
+    loadErrorRetry: 'Retry',
+    btnEdit: 'Edit',
+    btnDelete: 'Delete',
+    btnCancel: 'Cancel',
+    btnClose: 'Close',
+    btnUndoPeel: 'Undo Peel',
+    noteExportJson: 'Export Notes JSON',
+    noteImportJson: 'Import Notes JSON',
     appSubtitleAnatomy: (c) => `Open-Source 3D Human Anatomy & Kinesiology Atlas (${c} structures loaded)`,
     appSubtitlePose: (c) => `CC0 3D Pose & Figure Drawing Studio (${c} motions × Male/Female × Scrubbing)`,
     appSubtitleArticulation: '64-Bone Full-Freedom Anatomical Articulation, Fingers/Toes & Custom Posing Lab',
@@ -728,12 +768,14 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       motionPause: 'Pause',
       motionLoop: 'Loop',
       motionMirror: 'Mirror',
-      motionSaveFrame: 'Save Frame as Pose',
-      motionExportClip: 'Export Motion JSON',
+      motionSaveFrame: 'Save Frame',
+      motionExportClip: 'Export JSON',
       motionCloseClip: 'Stop Clip',
       motionInvalidFile: 'Invalid OpenAnato 74-DOF motion JSON format.',
       motionDropOverlay: 'Drop .openanato-motion.json here to drive bones & muscles live',
       motionColabNote: 'Colab GPU Notebook: colab/OpenAnato_Colab_Motion_Pipeline.ipynb',
+      sourceBuiltin: 'Built-in',
+      sourceCustom: 'Custom JSON',
       regionAll: 'All',
       regionAxial: 'Head/Spine',
       regionUpper: 'Upper Limb',
@@ -933,6 +975,18 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   },
 
   ja: {
+    docTitle: 'OpenAnato — オープンソース3D人体解剖学・関節・ポーズスタジオ',
+    langSelectorLabel: '言語選択',
+    xrayLabel: '透過',
+    loadErrorTitle: '3Dモデルの読み込みに失敗しました',
+    loadErrorRetry: '再試行',
+    btnEdit: '編集',
+    btnDelete: '削除',
+    btnCancel: 'キャンセル',
+    btnClose: '閉じる',
+    btnUndoPeel: '非表示を戻す',
+    noteExportJson: 'ノートJSONを書き出し',
+    noteImportJson: 'ノートJSONを読み込み',
     appSubtitleAnatomy: (c) => `オープンソース3D人体解剖学・運動学アトラス（${c}構造読込済）`,
     appSubtitlePose: (c) => `CC0 3Dポーズ・クロッキースタジオ（${c}種×男女×フレーム操作）`,
     appSubtitleArticulation: '64骨フル自由度 解剖学 関節・手指/足趾・筋バイオメカニクスラボ',
@@ -1055,12 +1109,14 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       motionPause: '一時停止',
       motionLoop: 'ループ',
       motionMirror: '左右反転',
-      motionSaveFrame: '現在フレームをポーズ保存',
+      motionSaveFrame: 'フレーム保存',
       motionExportClip: 'JSON書き出し',
       motionCloseClip: '終了',
       motionInvalidFile: '有効な OpenAnato 74-DOF モーションJSONではありません。',
       motionDropOverlay: '.openanato-motion.json をドロップして骨格・筋を即時再生',
       motionColabNote: 'Colab GPUノートブック: colab/OpenAnato_Colab_Motion_Pipeline.ipynb',
+      sourceBuiltin: '内蔵',
+      sourceCustom: 'カスタムJSON',
       regionAll: '全身',
       regionAxial: '頭・脊柱',
       regionUpper: '上肢',
@@ -1260,6 +1316,18 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   },
 
   zh: {
+    docTitle: 'OpenAnato — 开源3D人体解剖学·关节·姿势工作室',
+    langSelectorLabel: '语言选择',
+    xrayLabel: '透视',
+    loadErrorTitle: '3D 模型加载失败',
+    loadErrorRetry: '重试',
+    btnEdit: '编辑',
+    btnDelete: '删除',
+    btnCancel: '取消',
+    btnClose: '关闭',
+    btnUndoPeel: '撤销剥离',
+    noteExportJson: '导出笔记 JSON',
+    noteImportJson: '导入笔记 JSON',
     appSubtitleAnatomy: (c) => `开源3D人体解剖学与运动学图谱（已加载 ${c} 个结构）`,
     appSubtitlePose: (c) => `CC0 3D姿势与速写工作室（${c}种动作 × 男女模型 × 帧调节）`,
     appSubtitleArticulation: '64骨全自由度人体解剖 关节·手脚指·卧姿与肌肉生物力学实验室',
@@ -1382,12 +1450,14 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       motionPause: '暂停',
       motionLoop: '循环',
       motionMirror: '镜像',
-      motionSaveFrame: '保存当前帧为姿势',
-      motionExportClip: '导出动作 JSON',
+      motionSaveFrame: '存为姿势',
+      motionExportClip: '导出 JSON',
       motionCloseClip: '停止',
       motionInvalidFile: '无效的 OpenAnato 74-DOF 动作 JSON 格式。',
       motionDropOverlay: '将 .openanato-motion.json 拖放至此处即可实时驱动骨骼与肌肉',
       motionColabNote: 'Colab GPU 笔记本: colab/OpenAnato_Colab_Motion_Pipeline.ipynb',
+      sourceBuiltin: '内置',
+      sourceCustom: '自定义 JSON',
       regionAll: '全身',
       regionAxial: '头颈脊柱',
       regionUpper: '上肢',
@@ -1587,6 +1657,18 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
   },
 
   es: {
+    docTitle: 'OpenAnato — Atlas 3D de Anatomía Humana, Articulación y Poses',
+    langSelectorLabel: 'Selector de idioma',
+    xrayLabel: 'Rayos X',
+    loadErrorTitle: 'Error al cargar el modelo 3D',
+    loadErrorRetry: 'Reintentar',
+    btnEdit: 'Editar',
+    btnDelete: 'Eliminar',
+    btnCancel: 'Cancelar',
+    btnClose: 'Cerrar',
+    btnUndoPeel: 'Deshacer',
+    noteExportJson: 'Exportar notas JSON',
+    noteImportJson: 'Importar notas JSON',
     appSubtitleAnatomy: (c) => `Atlas 3D de Anatomía Humana y Kinesiología (${c} estructuras)`,
     appSubtitlePose: (c) => `Estudio 3D de Poses y Croquis CC0 (${c} poses × H/M × línea de tiempo)`,
     appSubtitleArticulation: 'Laboratorio 3D de Pose Libre, Dedos/Pies y Biomecánica (64 huesos)',
@@ -1709,12 +1791,14 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       motionPause: 'Pausa',
       motionLoop: 'Bucle',
       motionMirror: 'Espejo',
-      motionSaveFrame: 'Guardar fotograma como pose',
+      motionSaveFrame: 'Guardar pose',
       motionExportClip: 'Exportar JSON',
       motionCloseClip: 'Detener',
       motionInvalidFile: 'Formato JSON OpenAnato 74-DOF no válido.',
       motionDropOverlay: 'Suelta .openanato-motion.json aquí para animar huesos y músculos',
       motionColabNote: 'Notebook Colab GPU: colab/OpenAnato_Colab_Motion_Pipeline.ipynb',
+      sourceBuiltin: 'Integrado',
+      sourceCustom: 'JSON propio',
       regionAll: 'Todo',
       regionAxial: 'Eje/Cabeza',
       regionUpper: 'M. Sup.',
@@ -1749,10 +1833,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       noCustomPoses: 'Sin poses guardadas. Ajusta articulaciones, gira huesos en 3D o contrae músculos y guarda tu pose.',
       presetsTitle: 'Preajustes anatómicos y croquis (20)',
       loadPose: 'Aplicar',
-      selectedBoneTitle: 'Hueso / Articulación y Gizmo 3D',
+      selectedBoneTitle: 'Hueso y Gizmo 3D',
       noBoneSelected: 'Ninguna articulación seleccionada',
       noBoneHint: 'Haz clic en cualquier hueso o pivote azul en 3D, o elige una articulación abajo.',
-      btnResetJoint: 'Reiniciar artic.',
+      btnResetJoint: 'Reiniciar',
       btnGizmoOn: 'Gizmo ON',
       btnGizmoOff: 'Gizmo OFF',
       gizmoRotate: 'Rotar',

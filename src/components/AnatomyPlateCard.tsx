@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Activity,
   Bookmark,
@@ -44,7 +44,7 @@ const CAT_CLS: Record<AnatomyCategory, string> = {
   other: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
 };
 
-export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
+export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = React.memo(({
   lang,
   item,
   isIsolated,
@@ -64,11 +64,15 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
   const badgeCls = CAT_CLS[item.category] || CAT_CLS.other;
   const badgeLabel = t.categoryLabels[item.category] || t.categoryLabels.other;
 
-  const relatedMotions = KINESIOLOGY_PRESETS.filter(
-    (p) =>
-      p.agonists.includes(item.infoId) ||
-      p.synergists.includes(item.infoId) ||
-      p.antagonists.includes(item.infoId)
+  const relatedMotions = useMemo(
+    () =>
+      KINESIOLOGY_PRESETS.filter(
+        (p) =>
+          p.agonists.includes(item.infoId) ||
+          p.synergists.includes(item.infoId) ||
+          p.antagonists.includes(item.infoId)
+      ),
+    [item.infoId]
   );
 
   const subtitleParts: string[] = [];
@@ -80,7 +84,7 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
   }
 
   return (
-    <aside className="glass-panel w-[348px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-10.25rem)] rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+    <aside className="glass-panel w-[348px] max-w-[calc(100vw-2rem)] max-h-full rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Header */}
       <div className="px-4 pt-4 pb-3 border-b border-slate-700/50 bg-gradient-to-br from-rose-950/30 via-slate-900/40 to-transparent">
         <div className="flex items-start justify-between gap-2">
@@ -98,7 +102,8 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
           <button
             onClick={onClose}
             className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
-            title="Esc"
+            title={`${t.btnClose} (Esc)`}
+            aria-label={t.btnClose}
           >
             <X className="w-4 h-4" />
           </button>
@@ -150,6 +155,9 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
           </button>
           <button
             onClick={onToggleBookmark}
+            title={t.btnBookmark}
+            aria-label={t.btnBookmark}
+            aria-pressed={isBookmarked}
             className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] transition border ${
               isBookmarked
                 ? 'bg-amber-500/20 text-amber-200 border-amber-500/40'
@@ -161,6 +169,8 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
           </button>
           <button
             onClick={onOpenNote}
+            title={t.btnNote}
+            aria-label={t.btnNote}
             className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/90 text-slate-200 text-[10px] transition border border-slate-700/60"
           >
             <NotebookPen className="w-3.5 h-3.5 text-emerald-400" />
@@ -173,20 +183,20 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
       <div className="p-4 pb-6 space-y-3.5 overflow-y-auto text-xs leading-relaxed">
         {/* Force Vector Legend if muscle has pullAxis */}
         {item.info.pullAxis && (
-          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-700/60">
-            <div className="flex items-center gap-2 text-[11px] text-slate-300">
-              <span className="inline-flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-700/60">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300 min-w-0">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" /> {t.forceVectorOrigin}
               </span>
-              <MoveRight className="w-3 h-3 text-amber-400" />
-              <span className="inline-flex items-center gap-1">
+              <MoveRight className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> {t.forceVectorInsertion}
               </span>
-              <span className="text-slate-500">{t.forceVectorLabel}</span>
+              <span className="text-slate-400 text-[10px]">{t.forceVectorLabel}</span>
             </div>
             <button
               onClick={onToggleForceVector}
-              className={`text-[10px] px-2 py-0.5 rounded-md font-medium border transition ${
+              className={`text-[10px] px-2 py-0.5 rounded-md font-medium border transition shrink-0 ${
                 showForceVector
                   ? 'bg-amber-500/20 text-amber-200 border-amber-500/40'
                   : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -306,11 +316,11 @@ export const AnatomyPlateCard: React.FC<AnatomyPlateCardProps> = ({
         )}
 
         <div className="pt-1 flex items-center justify-between text-[10px] text-slate-500 font-mono-code">
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1" title={item.meshName}>
             <Crosshair className="w-3 h-3" /> {item.meshName.slice(0, 32)}
           </span>
         </div>
       </div>
     </aside>
   );
-};
+});

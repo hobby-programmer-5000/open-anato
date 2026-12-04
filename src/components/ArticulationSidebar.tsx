@@ -58,13 +58,14 @@ import { UI_STRINGS } from '../i18n/uiStrings';
 
 export type ArticulationLeftTab = 'joints' | 'muscles' | 'poses' | 'motions';
 export type MuscleActuatorSide = 'both' | 'left' | 'right';
+export type MuscleContractionState = Record<string, { left: number; right: number }>;
 
-const SOURCE_BADGE: Record<MotionClipSource, { label: string; cls: string }> = {
+const SOURCE_BADGE_CLS: Record<MotionClipSource, { label?: string; cls: string }> = {
   'nvidia-kimodo': { label: 'NVIDIA Kimodo', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
   'nvidia-gem-x': { label: 'NVIDIA GEM-X', cls: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
   rtmw3d: { label: 'RTMW3D', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
-  builtin: { label: 'Built-in', cls: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
-  custom: { label: 'Custom JSON', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+  builtin: { cls: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
+  custom: { cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
 };
 
 interface ArticulationSidebarProps {
@@ -72,7 +73,7 @@ interface ArticulationSidebarProps {
   dofs: AnatomicalDofMap;
   options: ArticulationOptions;
   selectedBone: ArticulationBoneId | null;
-  muscleContractions: Record<string, number>;
+  muscleContractions: MuscleContractionState;
   muscleSide: MuscleActuatorSide;
   activePresetId: string | null;
   customPoses: CustomArticulationPose[];
@@ -83,6 +84,7 @@ interface ArticulationSidebarProps {
   motionLoop: boolean;
   motionMirrored: boolean;
   motionImportNotice: { ok: boolean; text: string } | null;
+  openTabSignal?: { tab: ArticulationLeftTab; seq: number } | null;
   onDofChange: (dofId: string, value: number) => void;
   onBatchDofChange: (partial: Record<string, number>) => void;
   onOptionsChange: (partial: Partial<ArticulationOptions>) => void;
@@ -110,7 +112,7 @@ interface ArticulationSidebarProps {
   onSaveCurrentMotionFrameAsPose: () => void;
 }
 
-export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
+export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = React.memo(({
   lang,
   dofs,
   options,
@@ -126,6 +128,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
   motionLoop,
   motionMirrored,
   motionImportNotice,
+  openTabSignal,
   onDofChange,
   onBatchDofChange,
   onOptionsChange,
@@ -155,6 +158,17 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
   const t = UI_STRINGS[lang];
   const at = t.articulation;
 
+  const getSourceBadge = (source: MotionClipSource) => {
+    const meta = SOURCE_BADGE_CLS[source] ?? SOURCE_BADGE_CLS.custom;
+    const label =
+      source === 'builtin'
+        ? at.sourceBuiltin
+        : source === 'custom'
+          ? at.sourceCustom
+          : meta.label ?? source;
+    return { label, cls: meta.cls };
+  };
+
   const [tab, setTab] = useState<ArticulationLeftTab>('joints');
   const [region, setRegion] = useState<ArticulationRegion>('all');
   const [expandedJoints, setExpandedJoints] = useState<Set<string>>(
@@ -163,6 +177,12 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
   const [poseNameDraft, setPoseNameDraft] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const motionInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (openTabSignal) {
+      setTab(openTabSignal.tab);
+    }
+  }, [openTabSignal]);
 
   // Auto-expand the joint corresponding to a newly clicked 3D bone
   useEffect(() => {
@@ -222,7 +242,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
     a.href = url;
     a.download = `open-anato-custom-poses-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -233,9 +253,17 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed)) {
-          const valid = parsed.filter(
-            (p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.dofs && typeof p.dofs === 'object'
-          );
+          const valid: CustomArticulationPose[] = [];
+          for (const p of parsed) {
+            if (p && typeof p === 'object' && typeof p.id === 'string' && typeof p.name === 'string' && p.dofs && typeof p.dofs === 'object') {
+              valid.push({
+                id: p.id.trim() || String(Date.now()),
+                name: p.name.trim() || 'Imported Pose',
+                dofs: p.dofs,
+                createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
+              });
+            }
+          }
           if (valid.length > 0) onImportCustomPoses(valid);
         }
       } catch {
@@ -278,62 +306,66 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
     const safeName = activeMotionClip.id.replace(/[^a-zA-Z0-9_-]/g, '_');
     a.download = `${safeName}.openanato-motion.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const activeMuscleCount = useMemo(
-    () => Object.values(muscleContractions).filter((v) => v > 0).length,
+    () => Object.values(muscleContractions).filter((v) => v.left > 0 || v.right > 0).length,
     [muscleContractions]
   );
 
   const selectedJointId = selectedBone ? JOINT_META_BY_BONE[selectedBone]?.id ?? null : null;
 
   return (
-    <aside className="w-[336px] h-[calc(100vh-10.25rem)] glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+    <aside className="w-[336px] max-w-[calc(100vw-2rem)] h-full glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Top 4-Tab Switcher */}
       <div className="p-2 border-b border-slate-700/60 bg-slate-900/40 shrink-0">
         <div className="grid grid-cols-4 gap-1 bg-slate-950/75 p-1 rounded-xl border border-slate-800">
           <button
             onClick={() => setTab('joints')}
-            className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition ${
+            title={at.tabJoints}
+            className={`flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[10.5px] font-semibold min-w-0 overflow-hidden transition ${
               tab === 'joints'
                 ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <SlidersHorizontal className="w-3 h-3 shrink-0" />
-            <span>{at.tabJoints}</span>
+            <span className="truncate">{at.tabJoints}</span>
           </button>
           <button
             onClick={() => setTab('muscles')}
-            className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition ${
+            title={at.tabMuscles}
+            className={`flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[10.5px] font-semibold min-w-0 overflow-hidden transition ${
               tab === 'muscles'
                 ? 'bg-rose-500 text-white shadow-md shadow-rose-500/25'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <Flame className="w-3 h-3 shrink-0" />
-            <span>{at.tabMuscles}</span>
+            <span className="truncate">{at.tabMuscles}</span>
             {activeMuscleCount > 0 && (
-              <span className="px-1 rounded bg-black/25 text-[9px] font-mono-code">
+              <span className="px-1 rounded bg-black/25 text-[9px] font-mono-code shrink-0">
                 {activeMuscleCount}
               </span>
             )}
           </button>
           <button
             onClick={() => setTab('poses')}
-            className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition ${
+            title={at.tabPoses}
+            className={`flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[10.5px] font-semibold min-w-0 overflow-hidden transition ${
               tab === 'poses'
                 ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/25'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <Bookmark className="w-3 h-3 shrink-0" />
-            <span>{at.tabPoses}</span>
+            <span className="truncate">{at.tabPoses}</span>
           </button>
           <button
             onClick={() => setTab('motions')}
-            className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition ${
+            title={at.tabMotions}
+            className={`flex items-center justify-center gap-1 px-1 py-1.5 rounded-lg text-[10.5px] font-semibold min-w-0 overflow-hidden transition ${
               tab === 'motions'
                 ? 'bg-violet-500 text-white shadow-md shadow-violet-500/25'
                 : activeMotionClip
@@ -342,7 +374,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
             }`}
           >
             <Film className="w-3 h-3 shrink-0" />
-            <span>{at.tabMotions}</span>
+            <span className="truncate">{at.tabMotions}</span>
             {motionPlaying && (
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             )}
@@ -416,7 +448,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
           </div>
 
           {/* Joint Accordions */}
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
             {filteredJoints.map((joint) => {
               const jointDofs = dofsByJoint[joint.id] || [];
               const isOpen = expandedJoints.has(joint.id);
@@ -536,13 +568,13 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                         const val = dofs[dof.id] ?? dof.defaultVal;
                         const isDirty = Math.abs(val - dof.defaultVal) >= 1;
                         const isCm = dof.id === 'body_height';
-                        const sMin = options.romClamp ? dof.min : Math.min(dof.min - 35, -180);
-                        const sMax = options.romClamp ? dof.max : Math.max(dof.max + 35, 180);
+                        const sMin = options.romClamp ? dof.min : isCm ? -120 : Math.max(dof.min - 35, -180);
+                        const sMax = options.romClamp ? dof.max : isCm ? 200 : Math.min(dof.max + 35, 180);
 
                         return (
                           <div key={dof.id} className="space-y-1">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-[10.5px] font-medium text-slate-200 truncate">
+                              <span className="text-[10.5px] font-medium text-slate-200 truncate" title={dof.label[lang]}>
                                 {dof.label[lang]}
                               </span>
                               <div className="flex items-center gap-1 shrink-0">
@@ -560,6 +592,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                                     onClick={() => onDofChange(dof.id, dof.defaultVal)}
                                     className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition"
                                     title={t.btnReset}
+                                    aria-label={t.btnReset}
                                   >
                                     <RotateCcw className="w-2.5 h-2.5" />
                                   </button>
@@ -577,9 +610,10 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                                 onSelectBone(dof.boneId);
                                 onDofChange(dof.id, parseFloat(e.target.value));
                               }}
+                              aria-label={dof.label[lang]}
                               className="anato-slider w-full"
                             />
-                            <div className="flex items-center justify-between text-[9px] text-slate-500 leading-none">
+                            <div className="flex items-center justify-between text-[9px] text-slate-400 leading-none">
                               <span>{dof.negLabel[lang]}</span>
                               <span>{dof.posLabel[lang]}</span>
                             </div>
@@ -661,11 +695,18 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
           </div>
 
           <div
-            className="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar"
+            className="flex-1 overflow-y-auto p-2.5 space-y-2"
             onMouseLeave={() => onHoverMuscle(null)}
           >
             {filteredMuscles.map((act) => {
-              const pct = muscleContractions[act.id] ?? 0;
+              const entry = muscleContractions[act.id];
+              const pct = !entry
+                ? 0
+                : muscleSide === 'left'
+                  ? entry.left
+                  : muscleSide === 'right'
+                    ? entry.right
+                    : Math.round((entry.left + entry.right) / 2);
               const isMasseterClosed = act.id === 'superficial-part-of-masseter' && (dofs.jaw_open ?? 0) < 5;
 
               return (
@@ -725,7 +766,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
 
       {/* ===================== TAB 3: POSES (MIRROR + CUSTOM + 12 PRESETS) ===================== */}
       {tab === 'poses' && (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3.5 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-3 space-y-3.5">
           {/* Mirror & Reset Bar */}
           <div className="grid grid-cols-2 gap-1.5">
             <button
@@ -814,7 +855,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                 {at.noCustomPoses}
               </p>
             ) : (
-              <div className="space-y-1 max-h-36 overflow-y-auto custom-scrollbar pt-1">
+              <div className="space-y-1 max-h-36 overflow-y-auto pt-1">
                 {customPoses.map((cp) => (
                   <div
                     key={cp.id}
@@ -831,8 +872,8 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                       <div className="text-[11px] font-semibold text-slate-100 truncate">
                         {cp.name}
                       </div>
-                      <div className="text-[9px] text-slate-500 font-mono-code">
-                        {cp.createdAt.slice(0, 10)}
+                      <div className="text-[9px] text-slate-400 font-mono-code">
+                        {(cp.createdAt || '').slice(0, 10)}
                       </div>
                     </button>
                     <button
@@ -843,7 +884,9 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                     </button>
                     <button
                       onClick={() => onDeleteCustomPose(cp.id)}
-                      className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition"
+                      title={t.btnDelete}
+                      aria-label={t.btnDelete}
+                      className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -888,7 +931,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
 
       {/* ===================== TAB 4: 74-DOF MOTION CLIP PLAYER & COLAB IMPORTER ===================== */}
       {tab === 'motions' && (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3.5 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-3 space-y-3.5">
           {/* Colab / JSON Importer Card */}
           <div className="p-2.5 rounded-xl bg-violet-950/35 border border-violet-500/35 space-y-2">
             <div className="flex items-center justify-between">
@@ -943,9 +986,9 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <span
-                      className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border ${SOURCE_BADGE[activeMotionClip.source].cls}`}
+                      className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border ${getSourceBadge(activeMotionClip.source).cls}`}
                     >
-                      {SOURCE_BADGE[activeMotionClip.source].label}
+                      {getSourceBadge(activeMotionClip.source).label}
                     </span>
                     <span className="text-[9.5px] font-mono-code text-slate-400">
                       {activeMotionClip.frames.length}f · {activeMotionClip.fps}fps · {getMotionDuration(activeMotionClip).toFixed(1)}s
@@ -956,6 +999,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                   onClick={onStopMotionClip}
                   className="p-1 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition shrink-0"
                   title={at.motionCloseClip}
+                  aria-label={at.motionCloseClip}
                 >
                   <Square className="w-3 h-3" />
                 </button>
@@ -993,6 +1037,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                       : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-slate-200'
                   }`}
                   title={at.motionMirror}
+                  aria-label={at.motionMirror}
                 >
                   <FlipHorizontal2 className="w-3 h-3" />
                 </button>
@@ -1019,14 +1064,16 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   onClick={onSaveCurrentMotionFrameAsPose}
-                  className="py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-500/35 text-[10px] font-semibold flex items-center justify-center gap-1 transition"
+                  title={at.motionSaveFrame}
+                  className="py-1.5 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-500/35 text-[10px] font-semibold flex items-center justify-center gap-1 transition min-w-0"
                 >
                   <Camera className="w-3 h-3 shrink-0" />
                   <span className="truncate">{at.motionSaveFrame}</span>
                 </button>
                 <button
                   onClick={handleExportActiveMotion}
-                  className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold flex items-center justify-center gap-1 transition"
+                  title={at.motionExportClip}
+                  className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold flex items-center justify-center gap-1 transition min-w-0"
                 >
                   <Download className="w-3 h-3 shrink-0" />
                   <span className="truncate">{at.motionExportClip}</span>
@@ -1047,7 +1094,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
               <div className="space-y-1.5">
                 {importedMotions.map((clip) => {
                   const isActive = activeMotionClip?.id === clip.id;
-                  const badge = SOURCE_BADGE[clip.source];
+                  const badge = getSourceBadge(clip.source);
                   return (
                     <div
                       key={clip.id}
@@ -1065,7 +1112,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                           <span className="text-[11px] font-bold text-white truncate">
                             {getLocalizedMotionName(clip, lang)}
                           </span>
-                          <span className={`text-[8.5px] px-1 py-0.2 rounded border shrink-0 ${badge.cls}`}>
+                          <span className={`text-[8.5px] px-1 py-0.5 rounded border shrink-0 ${badge.cls}`}>
                             {badge.label}
                           </span>
                         </div>
@@ -1075,7 +1122,9 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                       </button>
                       <button
                         onClick={() => onDeleteImportedMotion(clip.id)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0"
+                        title={t.btnDelete}
+                        aria-label={t.btnDelete}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -1098,7 +1147,7 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
                 const badge =
                   clip.id.includes('vae')
                     ? { label: 'PyTorch VAE', cls: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/45' }
-                    : SOURCE_BADGE[clip.source];
+                    : getSourceBadge(clip.source);
                 return (
                   <button
                     key={clip.id}
@@ -1165,4 +1214,4 @@ export const ArticulationSidebar: React.FC<ArticulationSidebarProps> = ({
       )}
     </aside>
   );
-};
+});

@@ -63,7 +63,7 @@ function resolveMuscleDisplayName(infoId: string, lang: Lang): string {
   return getLocalizedStructure(resolved, lang).name;
 }
 
-export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
+export const ArticulationInspector: React.FC<ArticulationInspectorProps> = React.memo(({
   lang,
   dofs,
   options,
@@ -99,40 +99,45 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
     return { concentric: shortList, eccentric: stretchList };
   }, [telemetry]);
 
-  const quickButtons: Array<[ArticulationBoneId, string]> = [
-    ['body_root', at.quickBones.bodyRoot],
-    ['mandible', at.quickBones.mandible],
-    ['head', at.quickBones.head],
-    ['thoracic_upper', at.quickBones.thoracic],
-    ['lumbar_upper', at.quickBones.lumbar],
-    ['pelvis', at.quickBones.pelvis],
-    ['shoulder_l', at.quickBones.shoulderL],
-    ['shoulder_r', at.quickBones.shoulderR],
-    ['elbow_l', at.quickBones.elbowL],
-    ['elbow_r', at.quickBones.elbowR],
-    ['forearm_radius_l', at.quickBones.radiusL],
-    ['forearm_radius_r', at.quickBones.radiusR],
-    ['wrist_l', at.quickBones.wristL],
-    ['wrist_r', at.quickBones.wristR],
-    ['finger_middle_mcp_l', at.quickBones.handL],
-    ['finger_middle_mcp_r', at.quickBones.handR],
-    ['hip_l', at.quickBones.hipL],
-    ['hip_r', at.quickBones.hipR],
-    ['knee_l', at.quickBones.kneeL],
-    ['knee_r', at.quickBones.kneeR],
-    ['ankle_l', at.quickBones.ankleL],
-    ['ankle_r', at.quickBones.ankleR],
-    ['toe_big_l', at.quickBones.toesL],
-    ['toe_big_r', at.quickBones.toesR],
-  ];
+  const quickButtons = useMemo<Array<[ArticulationBoneId, string]>>(
+    () => [
+      ['body_root', at.quickBones.bodyRoot],
+      ['mandible', at.quickBones.mandible],
+      ['head', at.quickBones.head],
+      ['thoracic_upper', at.quickBones.thoracic],
+      ['lumbar_upper', at.quickBones.lumbar],
+      ['pelvis', at.quickBones.pelvis],
+      ['shoulder_l', at.quickBones.shoulderL],
+      ['shoulder_r', at.quickBones.shoulderR],
+      ['elbow_l', at.quickBones.elbowL],
+      ['elbow_r', at.quickBones.elbowR],
+      ['forearm_radius_l', at.quickBones.radiusL],
+      ['forearm_radius_r', at.quickBones.radiusR],
+      ['wrist_l', at.quickBones.wristL],
+      ['wrist_r', at.quickBones.wristR],
+      ['finger_middle_mcp_l', at.quickBones.handL],
+      ['finger_middle_mcp_r', at.quickBones.handR],
+      ['hip_l', at.quickBones.hipL],
+      ['hip_r', at.quickBones.hipR],
+      ['knee_l', at.quickBones.kneeL],
+      ['knee_r', at.quickBones.kneeR],
+      ['ankle_l', at.quickBones.ankleL],
+      ['ankle_r', at.quickBones.ankleR],
+      ['toe_big_l', at.quickBones.toesL],
+      ['toe_big_r', at.quickBones.toesR],
+    ],
+    [at.quickBones]
+  );
 
   return (
-    <aside className="w-[324px] max-h-[calc(100vh-10.25rem)] glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+    <aside className="w-[324px] max-w-[calc(100vw-2rem)] max-h-full glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-slate-700/60 flex items-center justify-between gap-2 bg-slate-900/45 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <Move3d className="w-4 h-4 text-emerald-400 shrink-0" />
-          <h2 className="text-xs font-bold text-white truncate">{at.selectedBoneTitle}</h2>
+          <h2 className="text-xs font-bold text-white truncate" title={at.selectedBoneTitle}>
+            {at.selectedBoneTitle}
+          </h2>
         </div>
         <button
           onClick={onCapturePng}
@@ -144,7 +149,7 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
       </div>
 
       {/* Scrollable Inspector Body */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {/* 1. Selected Bone & Gizmo Control Card */}
         <div className="p-2.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2">
           {selectedBone && selectedMeta ? (
@@ -183,9 +188,10 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
                 </button>
                 <button
                   onClick={() => onResetJoint(selectedMeta.id)}
-                  className="py-1 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold flex items-center justify-center gap-1 border border-slate-700 transition"
+                  title={at.btnResetJoint}
+                  className="py-1 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold flex items-center justify-center gap-1 border border-slate-700 transition min-w-0"
                 >
-                  <RotateCcw className="w-3 h-3 text-rose-400" />
+                  <RotateCcw className="w-3 h-3 text-rose-400 shrink-0" />
                   <span className="truncate">{at.btnResetJoint}</span>
                 </button>
               </div>
@@ -218,16 +224,16 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
 
               {/* Inline quick sliders for the selected joint */}
               {selectedJointDofs.length > 0 && (
-                <div className="pt-1.5 border-t border-slate-800/80 space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-0.5">
+                <div className="pt-1.5 border-t border-slate-800/80 space-y-2 max-h-48 overflow-y-auto pr-0.5">
                   {selectedJointDofs.map((dof) => {
                     const val = dofs[dof.id] ?? dof.defaultVal;
                     const isCm = dof.id === 'body_height';
-                    const sMin = options.romClamp ? dof.min : Math.min(dof.min - 35, -180);
-                    const sMax = options.romClamp ? dof.max : Math.max(dof.max + 35, 180);
+                    const sMin = options.romClamp ? dof.min : isCm ? -120 : Math.max(dof.min - 35, -180);
+                    const sMax = options.romClamp ? dof.max : isCm ? 200 : Math.min(dof.max + 35, 180);
                     return (
                       <div key={dof.id} className="space-y-0.5">
                         <div className="flex items-center justify-between text-[10px]">
-                          <span className="text-slate-300 truncate">{dof.label[lang]}</span>
+                          <span className="text-slate-300 truncate" title={dof.label[lang]}>{dof.label[lang]}</span>
                           <span className="font-mono-code font-bold text-amber-300">
                             {Math.round(val)}{isCm ? 'cm' : '°'}
                           </span>
@@ -240,6 +246,7 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
                           value={val}
                           onDoubleClick={() => onDofChange(dof.id, dof.defaultVal)}
                           onChange={(e) => onDofChange(dof.id, parseFloat(e.target.value))}
+                          aria-label={dof.label[lang]}
                           className="anato-slider w-full"
                         />
                       </div>
@@ -251,7 +258,7 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
           ) : (
             <div className="py-1.5 text-center space-y-1">
               <div className="text-[11px] font-semibold text-slate-300">{at.noBoneSelected}</div>
-              <p className="text-[10px] text-slate-500 leading-relaxed">{at.noBoneHint}</p>
+              <p className="text-[10px] text-slate-400 leading-relaxed">{at.noBoneHint}</p>
             </div>
           )}
         </div>
@@ -270,6 +277,7 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
                   key={bId}
                   onClick={() => onSelectBone(bId)}
                   onDoubleClick={() => onFocusBone(bId)}
+                  title={lbl}
                   className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold truncate border transition ${
                     active
                       ? 'bg-amber-500/25 text-amber-200 border-amber-400/60 shadow-sm'
@@ -316,7 +324,8 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
           <div className="grid grid-cols-2 gap-1">
             <button
               onClick={() => onOptionsChange({ muscleHeatmap: !options.muscleHeatmap })}
-              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition ${
+              title={at.optHeatmap}
+              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition min-w-0 ${
                 options.muscleHeatmap
                   ? 'bg-rose-500/20 text-rose-200 border-rose-500/45'
                   : 'bg-slate-950/60 text-slate-400 border-slate-800'
@@ -327,7 +336,8 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ muscleBulge: !options.muscleBulge })}
-              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition ${
+              title={at.optBulge}
+              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition min-w-0 ${
                 options.muscleBulge
                   ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/45'
                   : 'bg-slate-950/60 text-slate-400 border-slate-800'
@@ -338,7 +348,8 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ showJointPivots: !options.showJointPivots })}
-              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition ${
+              title={at.optPivots}
+              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition min-w-0 ${
                 options.showJointPivots
                   ? 'bg-sky-500/20 text-sky-200 border-sky-500/45'
                   : 'bg-slate-950/60 text-slate-400 border-slate-800'
@@ -349,7 +360,8 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ romClamp: !options.romClamp })}
-              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition ${
+              title={at.optRomClamp}
+              className={`py-1 px-1.5 rounded-lg text-[9.5px] font-semibold border flex items-center justify-center gap-1 transition min-w-0 ${
                 options.romClamp
                   ? 'bg-amber-500/20 text-amber-200 border-amber-500/45'
                   : 'bg-slate-950/60 text-slate-400 border-slate-800'
@@ -475,11 +487,11 @@ export const ArticulationInspector: React.FC<ArticulationInspectorProps> = ({
                 </div>
               )}
 
-              <p className="text-[9.5px] text-slate-500">{at.telemetryHint}</p>
+              <p className="text-[9.5px] text-slate-400">{at.telemetryHint}</p>
             </>
           )}
         </div>
       </div>
     </aside>
   );
-};
+});

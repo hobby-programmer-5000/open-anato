@@ -72,10 +72,10 @@ interface ViewportControlsProps {
 
 export const TopHeaderBar: React.FC<
   Pick<ViewportControlsProps, 'lang' | 'onLangChange' | 'atlasMode' | 'onAtlasModeChange' | 'onOpenAbout' | 'structureCount'>
-> = ({ lang, onLangChange, atlasMode, onAtlasModeChange, onOpenAbout, structureCount }) => {
+> = React.memo(({ lang, onLangChange, atlasMode, onAtlasModeChange, onOpenAbout, structureCount }) => {
   const t = UI_STRINGS[lang];
   return (
-    <header className="glass-panel h-14 px-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 pointer-events-auto">
+    <header className="glass-panel h-14 px-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 pointer-events-auto overflow-x-auto max-w-full">
       {/* Brand */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/25 shrink-0">
@@ -155,7 +155,7 @@ export const TopHeaderBar: React.FC<
         <div
           className="flex items-center bg-slate-950/75 p-0.5 rounded-xl border border-slate-700/60"
           role="group"
-          aria-label="Language Selector"
+          aria-label={t.langSelectorLabel}
         >
           <Globe className="w-3 h-3 text-slate-400 ml-1.5 mr-1 hidden sm:block shrink-0" />
           {LANG_OPTIONS.map((opt) => (
@@ -163,6 +163,7 @@ export const TopHeaderBar: React.FC<
               key={opt.code}
               onClick={() => onLangChange(opt.code)}
               title={`${opt.nativeName} · ${opt.standardRef}`}
+              aria-pressed={lang === opt.code}
               className={`px-1.5 py-1 rounded-lg text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
                 lang === opt.code
                   ? 'bg-sky-500/25 text-sky-200 border border-sky-400/45 shadow-sm'
@@ -178,6 +179,7 @@ export const TopHeaderBar: React.FC<
           onClick={onOpenAbout}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/90 text-slate-300 hover:text-white text-xs border border-slate-700/60 transition whitespace-nowrap shrink-0"
           title={t.modalTitle}
+          aria-label={t.modalTitle}
         >
           <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span className="hidden xl:inline">{t.shortcutsAndCredits}</span>
@@ -185,13 +187,13 @@ export const TopHeaderBar: React.FC<
       </div>
     </header>
   );
-};
+});
 
 export const BottomStudioDock: React.FC<
   Omit<ViewportControlsProps, 'onLangChange' | 'atlasMode' | 'onAtlasModeChange' | 'onOpenAbout' | 'structureCount'> & {
     atlasMode: AtlasMode;
   }
-> = ({
+> = React.memo(({
   lang,
   atlasMode,
   isOrtho,
@@ -317,7 +319,7 @@ export const BottomStudioDock: React.FC<
         {/* X-ray Muscle Opacity Slider */}
         <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-950/60 border border-slate-800">
           <SlidersHorizontal className="w-3 h-3 text-slate-400" />
-          <span className="text-[10px] text-slate-400 whitespace-nowrap">X-ray</span>
+          <span className="text-[10px] text-slate-400 whitespace-nowrap">{t.xrayLabel}</span>
           <input
             type="range"
             min={0.08}
@@ -325,6 +327,7 @@ export const BottomStudioDock: React.FC<
             step={0.02}
             value={muscleOpacity}
             onChange={(e) => onMuscleOpacityChange(parseFloat(e.target.value))}
+            aria-label={t.xrayLabel}
             className="anato-slider w-20"
           />
           <span className="text-[10px] font-mono-code text-slate-300 w-7 text-right">
@@ -374,6 +377,8 @@ export const BottomStudioDock: React.FC<
           {hiddenCount > 0 && (
             <button
               onClick={onUndoHide}
+              title={t.btnUndoPeel}
+              aria-label={`${t.btnUndoPeel} (${hiddenCount})`}
               className="px-2 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition"
             >
               <Undo2 className="w-3 h-3" /> ({hiddenCount})
@@ -388,14 +393,14 @@ export const BottomStudioDock: React.FC<
         </div>
       </div>
 
-      <div className="hidden lg:flex items-center gap-3 text-[10px] text-slate-500">
+      <div className="hidden lg:flex items-center gap-2 text-[10px] text-slate-300/90 bg-[#090d16]/75 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-slate-800/70">
         <span className="flex items-center gap-1">
-          <Compass className="w-3 h-3" /> {t.anatomyHintBar}
+          <Compass className="w-3 h-3 text-slate-400" /> {t.anatomyHintBar}
         </span>
       </div>
     </div>
   );
-};
+});
 
 interface PoseTimelineDockProps {
   lang: Lang;
@@ -416,7 +421,7 @@ interface PoseTimelineDockProps {
   onResetCamera: () => void;
 }
 
-export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = ({
+export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
   lang,
   poseName,
   playing,
@@ -446,7 +451,8 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = ({
               ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
               : 'bg-violet-500 hover:bg-violet-400 text-white shadow-md shadow-violet-500/30'
           }`}
-          title="Space"
+          title={`${playing ? t.articulation.motionPause : t.articulation.motionPlay} (Space)`}
+          aria-label={playing ? t.articulation.motionPause : t.articulation.motionPlay}
         >
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
@@ -456,6 +462,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = ({
             onClick={() => onStepFrame(-0.04)}
             className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
             title="-4%"
+            aria-label="-4%"
           >
             <SkipBack className="w-3.5 h-3.5" />
           </button>
@@ -463,6 +470,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = ({
             onClick={() => onStepFrame(0.04)}
             className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
             title="+4%"
+            aria-label="+4%"
           >
             <SkipForward className="w-3.5 h-3.5" />
           </button>
@@ -549,17 +557,18 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = ({
           onClick={onResetCamera}
           className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
           title={t.btnReset}
+          aria-label={t.btnReset}
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="hidden lg:flex items-center gap-3 text-[10px] text-slate-500">
+      <div className="hidden lg:flex items-center gap-2 text-[10px] text-slate-300/90 bg-[#090d16]/75 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-slate-800/70">
         <span>{t.poseHintBar}</span>
       </div>
     </div>
   );
-};
+});
 
 interface ArticulationBottomDockProps {
   lang: Lang;
@@ -582,7 +591,7 @@ interface ArticulationBottomDockProps {
   onStopMotionClip: () => void;
 }
 
-export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
+export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = React.memo(({
   lang,
   isOrtho,
   onToggleOrtho,
@@ -608,6 +617,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
   const motionFrameIdx = activeMotionClip
     ? Math.min(activeMotionClip.frames.length - 1, Math.round(motionTime * activeMotionClip.fps))
     : 0;
+  const clipDisplayName = activeMotionClip ? getLocalizedMotionName(activeMotionClip, lang) : '';
 
   return (
     <div className="flex flex-col items-center gap-1.5 pointer-events-none">
@@ -622,6 +632,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
                 : 'bg-violet-500 hover:bg-violet-400 text-white'
             }`}
             title={motionPlaying ? at.motionPause : at.motionPlay}
+            aria-label={motionPlaying ? at.motionPause : at.motionPlay}
           >
             {motionPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
           </button>
@@ -630,6 +641,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
             onClick={() => onStepMotionFrame(-1)}
             className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition"
             title="-1f"
+            aria-label="-1f"
           >
             <SkipBack className="w-3.5 h-3.5" />
           </button>
@@ -637,18 +649,19 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
             onClick={() => onStepMotionFrame(1)}
             className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition"
             title="+1f"
+            aria-label="+1f"
           >
             <SkipForward className="w-3.5 h-3.5" />
           </button>
 
-          <div className="flex items-center gap-1.5 min-w-0 max-w-[160px]">
+          <div className="flex items-center gap-1.5 min-w-0 max-w-[160px]" title={clipDisplayName}>
             <Film className="w-3.5 h-3.5 text-violet-400 shrink-0" />
             <span className="text-[11px] font-semibold text-white truncate">
-              {getLocalizedMotionName(activeMotionClip, lang)}
+              {clipDisplayName}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 w-44 sm:w-56">
+          <div className="flex items-center gap-2 w-40 sm:w-52">
             <input
               type="range"
               min={0}
@@ -656,6 +669,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
               step={1 / Math.max(10, activeMotionClip.fps)}
               value={Math.min(motionTime, motionDuration)}
               onChange={(e) => onScrubMotion(parseFloat(e.target.value))}
+              aria-label={clipDisplayName}
               className="anato-slider w-full"
             />
           </div>
@@ -665,7 +679,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
           </span>
 
           <div className="flex items-center bg-slate-950/70 p-0.5 rounded-lg border border-slate-800">
-            {[0.25, 0.5, 1.0].map((sp) => (
+            {[0.25, 0.5, 1.0, 1.5].map((sp) => (
               <button
                 key={sp}
                 onClick={() => onMotionSpeedChange(sp)}
@@ -688,6 +702,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
                 : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
             }`}
             title={at.motionLoop}
+            aria-label={at.motionLoop}
           >
             <Repeat className="w-3 h-3" />
           </button>
@@ -696,6 +711,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
             onClick={onStopMotionClip}
             className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-slate-700 transition"
             title={at.motionCloseClip}
+            aria-label={at.motionCloseClip}
           >
             <X className="w-3 h-3" />
           </button>
@@ -808,11 +824,11 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = ({
         </button>
       </div>
 
-      <div className="hidden lg:flex items-center gap-3 text-[10px] text-slate-500">
+      <div className="hidden lg:flex items-center gap-2 text-[10px] text-slate-300/90 bg-[#090d16]/75 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-slate-800/70">
         <span className="flex items-center gap-1">
-          <Compass className="w-3 h-3" /> {t.articulationHintBar}
+          <Compass className="w-3 h-3 text-slate-400" /> {t.articulationHintBar}
         </span>
       </div>
     </div>
   );
-};
+});

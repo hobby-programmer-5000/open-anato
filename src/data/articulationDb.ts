@@ -915,8 +915,9 @@ export function createNeutralDofMap(): AnatomicalDofMap {
 /** Migrates any legacy saved custom poses (spine_flex/lat/rot) smoothly into independent lumbar + thoracic DOFs. */
 export function normalizeLoadedDofs(raw: Partial<AnatomicalDofMap>): AnatomicalDofMap {
   const base = createNeutralDofMap();
+  if (!raw || typeof raw !== 'object') return base;
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v !== 'number') continue;
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
     if (k === 'spine_flex') {
       base.lumbar_flex = v * 0.55;
       base.thoracic_flex = v * 0.45;
@@ -926,7 +927,7 @@ export function normalizeLoadedDofs(raw: Partial<AnatomicalDofMap>): AnatomicalD
     } else if (k === 'spine_rot') {
       base.lumbar_rot = v * 0.35;
       base.thoracic_rot = v * 0.65;
-    } else if (k in base) {
+    } else if (Object.hasOwn(base, k)) {
       base[k] = v;
     }
   }

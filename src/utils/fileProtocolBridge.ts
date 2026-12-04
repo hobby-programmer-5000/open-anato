@@ -81,12 +81,23 @@ function normalizeLocalAssetKey(rawUrl: string): string | null {
   if (!clean) return null;
   if (/^(https?:|data:|blob:)/i.test(clean)) return null;
 
-  // Strip query/hash and leading ./ or /
+  // Strip query/hash and resolve relative to document directory on file://
   clean = clean.split('?')[0].split('#')[0];
   if (clean.startsWith('file://')) {
-    const m = clean.match(/\/(models|draco|poses)\/(.+)$/i);
-    if (!m) return null;
-    clean = `${m[1]}/${m[2]}`;
+    if (typeof window !== 'undefined' && window.location.href.startsWith('file://')) {
+      const baseHref = new URL('.', window.location.href).href;
+      if (clean.startsWith(baseHref)) {
+        clean = clean.slice(baseHref.length);
+      } else {
+        const m = clean.match(/\/(models|draco|poses)\/([^/]+(?:\/[^/]+)*)$/i);
+        if (!m) return null;
+        clean = `${m[1]}/${m[2]}`;
+      }
+    } else {
+      const m = clean.match(/\/(models|draco|poses)\/(.+)$/i);
+      if (!m) return null;
+      clean = `${m[1]}/${m[2]}`;
+    }
   } else {
     clean = clean.replace(/^(\.\/|\/)+/, '');
   }
@@ -117,6 +128,7 @@ export function loadLocalFileAsset(relPath: string): Promise<Uint8Array> {
       try {
         resolve(decodeBase64ToUint8(b64));
       } catch (err) {
+        assetCache.delete(relPath);
         reject(err);
       }
     });
@@ -147,6 +159,14 @@ export function loadLocalFileAsset(relPath: string): Promise<Uint8Array> {
   });
 
   assetCache.set(relPath, promise);
+  // Evict large parsed .glb raw byte buffers once settled so ~45+ MB isn't retained permanently;
+  // keep small repeatedly-read files (.wasm, .json) cached.
+  if (relPath.endsWith('.glb')) {
+    promise.then(
+      () => assetCache.delete(relPath),
+      () => assetCache.delete(relPath)
+    );
+  }
   return promise;
 }
 
@@ -253,7 +273,10 @@ function getMainThreadDraco(): Promise<DracoModule> {
     const wasmCopy = new ArrayBuffer(wasmBytes.byteLength);
     new Uint8Array(wasmCopy).set(wasmBytes);
     return window.DracoDecoderModule({ wasmBinary: wasmCopy });
-  })();
+  })().catch((err) => {
+    mainThreadDracoPromise = null;
+    throw err;
+  });
   return mainThreadDracoPromise;
 }
 
@@ -324,10 +347,10 @@ export function patchDracoForFileProtocol(dracoLoader: DRACOLoader): void {
   loader.decodeGeometry = async (buffer, taskConfig) => {
     const draco = await getMainThreadDraco();
     const decoder = new draco.Decoder();
+    let dracoGeometry: DracoGeometry | null = null;
     try {
       const array = new Int8Array(buffer);
       const geometryType = decoder.GetEncodedGeometryType(array);
-      let dracoGeometry: DracoGeometry;
       let status: { ok(): boolean; error_msg(): string };
 
       if (geometryType === draco.TRIANGULAR_MESH) {
@@ -367,9 +390,13 @@ export function patchDracoForFileProtocol(dracoLoader: DRACOLoader): void {
         const dataType = getDracoDataType(draco, ctor);
 
         const ptr = draco._malloc(byteLength);
-        decoder.GetAttributeDataArrayForAllPoints(dracoGeometry, attr, dataType, byteLength, ptr);
-        const typedArr = new ctor(draco.HEAPF32.buffer, ptr, numValues).slice();
-        draco._free(ptr);
+        let typedArr: ArrayBufferView;
+        try {
+          decoder.GetAttributeDataArrayForAllPoints(dracoGeometry, attr, dataType, byteLength, ptr);
+          typedArr = new ctor(draco.HEAPF32.buffer, ptr, numValues).slice();
+        } finally {
+          draco._free(ptr);
+        }
 
         const attrResult: { name: string; array: ArrayBufferView; itemSize: number; vertexColorSpace?: string } = {
           name: attributeName,
@@ -387,15 +414,19 @@ export function patchDracoForFileProtocol(dracoLoader: DRACOLoader): void {
         const numIndices = numFaces * 3;
         const byteLength = numIndices * 4;
         const ptr = draco._malloc(byteLength);
-        decoder.GetTrianglesUInt32Array(dracoGeometry, byteLength, ptr);
-        const index = new Uint32Array(draco.HEAPF32.buffer, ptr, numIndices).slice();
-        draco._free(ptr);
+        let index: Uint32Array;
+        try {
+          decoder.GetTrianglesUInt32Array(dracoGeometry, byteLength, ptr);
+          index = new Uint32Array(draco.HEAPF32.buffer, ptr, numIndices).slice();
+        } finally {
+          draco._free(ptr);
+        }
         geometryData.index = { array: index, itemSize: 1 };
       }
 
-      draco.destroy(dracoGeometry);
       return loader._createGeometry(geometryData);
     } finally {
+      if (dracoGeometry) draco.destroy(dracoGeometry);
       draco.destroy(decoder);
     }
   };

@@ -30,7 +30,11 @@ interface PoseStudioSidebarProps {
   onStopCroquis: () => void;
 }
 
-export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = ({
+const POSE_SEARCH_HAYSTACKS = new Map<string, string>(
+  POSES_DB.map((p) => [p.id, getPoseSearchHaystack(p)])
+);
+
+export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = React.memo(({
   lang,
   activePose,
   selectedCategory,
@@ -50,7 +54,7 @@ export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = ({
     return POSES_DB.filter((p) => {
       if (selectedCategory !== 'ALL' && p.category !== selectedCategory) return false;
       if (!q) return true;
-      return getPoseSearchHaystack(p).includes(q);
+      return (POSE_SEARCH_HAYSTACKS.get(p.id) ?? '').includes(q);
     });
   }, [search, selectedCategory]);
 
@@ -63,7 +67,7 @@ export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = ({
   }, []);
 
   return (
-    <aside className="glass-panel w-[328px] max-w-[calc(100vw-2rem)] h-[calc(100vh-10.25rem)] rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+    <aside className="glass-panel w-[328px] max-w-[calc(100vw-2rem)] h-full rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Top Croquis & Random Quick Bar */}
       <div className="p-3 border-b border-slate-700/50 bg-gradient-to-br from-violet-950/35 via-slate-900/60 to-transparent space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -175,7 +179,7 @@ export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = ({
                       pose.tags.slice(0, 2).map((tg) => (
                         <span
                           key={tg}
-                          className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800/90 text-slate-400 border border-slate-700/60"
+                          className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 border border-slate-700/60"
                         >
                           #{tg}
                         </span>
@@ -227,4 +231,4 @@ export const PoseStudioSidebar: React.FC<PoseStudioSidebarProps> = ({
       </div>
     </aside>
   );
-};
+});

@@ -45,6 +45,77 @@ const assetUrl = (relPath: string): string => {
   disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
+const COLOR_KINE_AGONIST = new THREE.Color('#ff2e54');
+const COLOR_KINE_SYNERGIST = new THREE.Color('#f59e0b');
+const COLOR_KINE_ANTAGONIST = new THREE.Color('#38bdf8');
+const COLOR_QUIZ_TARGET = new THREE.Color('#facc15');
+const COLOR_QUIZ_OK = new THREE.Color('#10b981');
+const COLOR_QUIZ_FAIL = new THREE.Color('#ef4444');
+const COLOR_SELECTED = new THREE.Color('#fb7185');
+
+const MAT_TEX_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'displacementMap',
+  'lightMap',
+  'envMap',
+] as const;
+
+function disposeMaterial(
+  mat: THREE.Material,
+  disposedMats: Set<THREE.Material>,
+  disposedTex: Set<THREE.Texture>,
+  disposeTextures = true
+) {
+  if (disposedMats.has(mat)) return;
+  disposedMats.add(mat);
+  if (disposeTextures) {
+    const rec = mat as unknown as Record<string, unknown>;
+    for (const key of MAT_TEX_KEYS) {
+      const tex = rec[key];
+      if (tex instanceof THREE.Texture && !disposedTex.has(tex)) {
+        disposedTex.add(tex);
+        tex.dispose();
+      }
+    }
+  }
+  mat.dispose();
+}
+
+function disposeObjectTree(root: THREE.Object3D, excludeMats?: Set<THREE.Material>, disposeTextures = true) {
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>(excludeMats ?? []);
+  const disposedTex = new Set<THREE.Texture>();
+  const disposedSkels = new Set<THREE.Skeleton>();
+
+  root.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh && obj.skeleton && !disposedSkels.has(obj.skeleton)) {
+      disposedSkels.add(obj.skeleton);
+      obj.skeleton.dispose();
+    }
+    const maybeGeo = (obj as { geometry?: THREE.BufferGeometry }).geometry;
+    if (maybeGeo && !disposedGeos.has(maybeGeo)) {
+      disposedGeos.add(maybeGeo);
+      (maybeGeo as unknown as { disposeBoundsTree?: () => void }).disposeBoundsTree?.();
+      maybeGeo.dispose();
+    }
+    const maybeMat = (obj as { material?: THREE.Material | THREE.Material[] }).material;
+    if (Array.isArray(maybeMat)) {
+      for (const m of maybeMat) {
+        if (m) disposeMaterial(m, disposedMats, disposedTex, disposeTextures);
+      }
+    } else if (maybeMat) {
+      disposeMaterial(maybeMat, disposedMats, disposedTex, disposeTextures);
+    }
+  });
+}
+
 interface RawManifestRegion {
   id: string;
   muscle: string;
@@ -79,6 +150,7 @@ interface ManagedMesh {
 export interface EngineCallbacks {
   onLoadingProgress?: (mode: AtlasMode, progress: number, status: string) => void;
   onModelLoaded?: (mode: AtlasMode, items: SceneItem[], joints: JointAnchor[]) => void;
+  onLoadError?: (mode: AtlasMode, message: string) => void;
   onHoverChange?: (item: SceneItem | null, screenPos: { x: number; y: number } | null) => void;
   onSelectItem?: (item: SceneItem | null) => void;
   onPoseTimeUpdate?: (normTime: number, duration: number) => void;
@@ -113,6 +185,8 @@ interface CameraTween {
   endPos: THREE.Vector3;
   startTarget: THREE.Vector3;
   endTarget: THREE.Vector3;
+  startZoom?: number;
+  endZoom?: number;
   startTime: number;
   duration: number;
 }
@@ -135,12 +209,23 @@ export class AnatomyViewportEngine {
 
   private loadedGroups: Partial<Record<AtlasMode, THREE.Group>> = {};
   private loadedManaged: Partial<Record<AtlasMode, ManagedMesh[]>> = {};
+  private loadedManagedByUid: Partial<Record<AtlasMode, Map<string, ManagedMesh[]>>> = {};
   private loadedItems: Partial<Record<AtlasMode, SceneItem[]>> = {};
   private joints: JointAnchor[] = [];
   private activeMode: AtlasMode = 'pbr-muscles';
+  private modeLoadSeq = 0;
+  private poseLoadSeq = 0;
+  private inFlightPbr: Promise<void> | null = null;
+  private inFlightFull: Promise<void> | null = null;
+  private inFlightArticulation: Promise<void> | null = null;
+  private inFlightMannequins: Partial<Record<MannequinGender, Promise<void>>> = {};
+  private inFlightPoseClips = new Map<string, Promise<THREE.AnimationClip | null>>();
+  private cachedKineAgonistMats: THREE.MeshStandardMaterial[] = [];
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
+  private canvasRect: DOMRect;
+  private pendingHoverPointer: { x: number; y: number } | null = null;
   private hoveredUid: string | null = null;
   private pointerDownPos: { x: number; y: number } | null = null;
 
@@ -170,10 +255,17 @@ export class AnatomyViewportEngine {
   private poseDuration = 1.0;
   private poseNormTime = 0.42;
   private posePlaying = false;
-  private poseSpeed = 0.8;
+  private poseSpeed = 0.5;
   private poseMirrored = false;
   private showPoseSkeleton = true;
   private poseTweaks: PoseTweaks = { headYaw: 0, headPitch: 0, spineTwist: 0, spineBend: 0, armsRaise: 0 };
+  private mannequinShaderMats: Partial<Record<MannequinShader, THREE.Material>> = {};
+  private poseTmpQuat = new THREE.Quaternion();
+  private poseTmpEuler = new THREE.Euler();
+  private poseTmpFloor = new THREE.Vector3();
+  private poseTmpHeadTop = new THREE.Vector3();
+  private poseTmpMat4 = new THREE.Matrix4();
+  private poseBonePosPool = Array.from({ length: 24 }, () => new THREE.Vector3());
   private toonGradientTex: THREE.DataTexture;
   private poseSkeletonGroup = new THREE.Group();
   private poseSkelLines: {
@@ -191,8 +283,14 @@ export class AnatomyViewportEngine {
   // ===================== ANATOMICAL ARTICULATION LAB STATE =====================
   private articulationRoot = new THREE.Group();
   private articulationRig: AnatomicalRigInstance | null = null;
+  private articulationBoneMeshes: THREE.SkinnedMesh[] = [];
+  private articulationPivotDots: THREE.Mesh[] = [];
   private transformControls: TransformControls;
   private isGizmoDragging = false;
+  private dragStartBodyHeight: number | undefined = undefined;
+  private lastGizmoUiSync = 0;
+  private pendingGizmoPartial: Partial<AnatomicalDofMap> | null = null;
+  private lastGizmoTelemetry: MuscleTelemetryItem[] | null = null;
   private articulationDofs: AnatomicalDofMap = createNeutralDofMap();
   private articulationOpts: ArticulationOptions = {
     displayMode: 'xray',
@@ -265,7 +363,9 @@ export class AnatomyViewportEngine {
 
     // Studio IBL environment for rich PBR muscle fiber normal/roughness response
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = this.pmremGenerator.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 0.55;
 
@@ -309,12 +409,20 @@ export class AnatomyViewportEngine {
     this.orthoCamera.position.copy(this.perspCamera.position);
     this.activeCamera = this.perspCamera;
 
+    // Construct TransformControls BEFORE OrbitControls so gizmo pointerdown captures before OrbitControls!
+    this.transformControls = new TransformControls(this.activeCamera, this.renderer.domElement);
+    this.transformControls.setMode('rotate');
+    this.transformControls.setSpace('local');
+    this.transformControls.setSize(0.58);
+
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement);
     this.controls.target.set(0, 0.98, 0);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.minDistance = 0.32;
     this.controls.maxDistance = 8.0;
+    this.controls.minZoom = 0.4;
+    this.controls.maxZoom = 12.0;
     this.controls.maxPolarAngle = Math.PI * 0.96;
     this.controls.update();
 
@@ -330,23 +438,38 @@ export class AnatomyViewportEngine {
     this.articulationRoot.visible = false;
     this.scene.add(this.articulationRoot);
 
-    this.transformControls = new TransformControls(this.activeCamera, this.renderer.domElement);
-    this.transformControls.setMode('rotate');
-    this.transformControls.setSpace('local');
-    this.transformControls.setSize(0.58);
     this.scene.add(this.transformControls.getHelper());
     this.transformControls.addEventListener('dragging-changed', (ev) => {
       const dragging = Boolean((ev as unknown as { value: unknown }).value);
       this.isGizmoDragging = dragging;
       this.controls.enabled = !dragging;
-      if (dragging && this.articulationMotionPlaying && this.articulationMotionClip) {
-        this.articulationMotionPlaying = false;
-        this.callbacks.onArticulationMotionDofSnapshot?.({ ...this.articulationDofs });
-        this.callbacks.onArticulationMotionTimeUpdate?.(
-          this.articulationMotionTime,
-          getMotionDuration(this.articulationMotionClip),
-          false
-        );
+      if (dragging) {
+        this.dragStartBodyHeight = this.articulationDofs.body_height ?? 0;
+        this.pendingGizmoPartial = null;
+        this.lastGizmoTelemetry = null;
+        if (this.articulationMotionPlaying && this.articulationMotionClip) {
+          this.articulationMotionPlaying = false;
+          this.callbacks.onArticulationMotionDofSnapshot?.({ ...this.articulationDofs });
+          this.callbacks.onArticulationMotionTimeUpdate?.(
+            this.articulationMotionTime,
+            getMotionDuration(this.articulationMotionClip),
+            false
+          );
+        }
+      } else {
+        this.dragStartBodyHeight = undefined;
+        // Flush any throttled gizmo edits immediately on release
+        if (this.pendingGizmoPartial) {
+          const flush = this.pendingGizmoPartial;
+          this.pendingGizmoPartial = null;
+          this.callbacks.onArticulationDofsDragged?.(flush);
+        }
+        if (this.lastGizmoTelemetry) {
+          const tel = this.lastGizmoTelemetry;
+          this.lastGizmoTelemetry = null;
+          this.callbacks.onArticulationTelemetry?.(tel);
+        }
+        this.syncTransformGizmo();
       }
     });
     this.transformControls.addEventListener('objectChange', () => {
@@ -355,13 +478,15 @@ export class AnatomyViewportEngine {
       const partial = this.articulationRig.extractDofsFromBone(
         this.articulationSelectedBone,
         this.articulationDofs,
-        this.articulationOpts.romClamp
+        this.articulationOpts.romClamp,
+        this.articulationOpts.autoScapularRhythm,
+        this.dragStartBodyHeight
       );
       if (Object.keys(partial).length > 0) {
         const merged = { ...this.articulationDofs };
         const effectivePartial: Partial<AnatomicalDofMap> = {};
         for (const [k, v] of Object.entries(partial)) {
-          if (typeof v === 'number') {
+          if (typeof v === 'number' && Number.isFinite(v)) {
             merged[k] = v;
             effectivePartial[k] = v;
             if (this.articulationOpts.symmetry) {
@@ -376,8 +501,23 @@ export class AnatomyViewportEngine {
         }
         this.articulationDofs = merged;
         const telemetry = this.articulationRig.applyDofs(this.articulationDofs, this.articulationOpts);
-        this.updateArticulationStrainAndStyle(telemetry);
-        this.callbacks.onArticulationDofsDragged?.(effectivePartial);
+        const now = performance.now();
+        const shouldSyncUi = now - this.lastGizmoUiSync >= 65;
+        this.updateArticulationStrainAndStyle(telemetry, shouldSyncUi);
+        if (shouldSyncUi) {
+          this.lastGizmoUiSync = now;
+          const payload = this.pendingGizmoPartial
+            ? { ...this.pendingGizmoPartial, ...effectivePartial }
+            : effectivePartial;
+          this.pendingGizmoPartial = null;
+          this.lastGizmoTelemetry = null;
+          this.callbacks.onArticulationDofsDragged?.(payload);
+        } else {
+          this.pendingGizmoPartial = this.pendingGizmoPartial
+            ? { ...this.pendingGizmoPartial, ...effectivePartial }
+            : effectivePartial;
+          this.lastGizmoTelemetry = telemetry;
+        }
       }
     });
 
@@ -388,6 +528,8 @@ export class AnatomyViewportEngine {
     this.dracoLoader.setDecoderPath(assetUrl('draco/'));
     patchDracoForFileProtocol(this.dracoLoader);
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
+
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
 
     // Events
     this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
@@ -408,19 +550,28 @@ export class AnatomyViewportEngine {
       color: 0x334155,
       transparent: true,
       opacity: 0.55,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
     const innerRing = new THREE.Mesh(ringGeo, ringMat);
     innerRing.position.y = 0.002;
+    innerRing.renderOrder = -1;
     this.floorGroup.add(innerRing);
 
     const outerGeo = new THREE.RingGeometry(0.88, 0.892, 96);
     outerGeo.rotateX(-Math.PI / 2);
     const outerRing = new THREE.Mesh(
       outerGeo,
-      new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.5, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color: 0x1e293b,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
     );
     outerRing.position.y = 0.001;
+    outerRing.renderOrder = -2;
     this.floorGroup.add(outerRing);
 
     const discGeo = new THREE.CircleGeometry(0.88, 64);
@@ -429,9 +580,12 @@ export class AnatomyViewportEngine {
       color: 0x0f172a,
       transparent: true,
       opacity: 0.45,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     });
     const disc = new THREE.Mesh(discGeo, discMat);
     disc.position.y = 0.0;
+    disc.renderOrder = -3;
     this.floorGroup.add(disc);
 
     // Subtle anatomical compass ticks (Front +Z marker)
@@ -439,13 +593,27 @@ export class AnatomyViewportEngine {
       new THREE.Vector3(0, 0.004, 0.48),
       new THREE.Vector3(0, 0.004, 0.85),
     ]);
-    const tickMat = new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.6 });
-    this.floorGroup.add(new THREE.Line(tickGeo, tickMat));
+    const tickMat = new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.6, depthWrite: false });
+    const tick = new THREE.Line(tickGeo, tickMat);
+    tick.renderOrder = 0;
+    this.floorGroup.add(tick);
 
     this.scene.add(this.floorGroup);
   }
 
+  private detachGizmoSafely() {
+    this.transformControls.detach();
+    if (this.isGizmoDragging) {
+      this.isGizmoDragging = false;
+      this.controls.enabled = true;
+      this.dragStartBodyHeight = undefined;
+      this.pendingGizmoPartial = null;
+      this.lastGizmoTelemetry = null;
+    }
+  }
+
   public async loadMode(mode: AtlasMode): Promise<void> {
+    const seq = ++this.modeLoadSeq;
     this.activeMode = mode;
 
     // Hide all loaded anatomy groups & toggle studio roots
@@ -459,65 +627,107 @@ export class AnatomyViewportEngine {
     this.jointOverlayGroup.visible = mode === 'pbr-muscles' || mode === 'full-dissection';
 
     if (mode !== 'articulation') {
-      this.transformControls.detach();
+      this.detachGizmoSafely();
+    }
+    if (mode !== 'pose-studio') {
+      this.poseLoadSeq++;
     }
 
-    if (mode === 'pose-studio') {
-      await this.ensureMannequinLoaded(this.activeGender);
-      await this.loadPose(this.activePoseId, this.poseNormTime, this.posePlaying);
-      this.flyToPreset('front');
-      this.callbacks.onModelLoaded?.('pose-studio', [], this.joints);
-      return;
-    }
+    try {
+      if (mode === 'pose-studio') {
+        await this.ensureMannequinLoaded(this.activeGender);
+        if (this.disposed || seq !== this.modeLoadSeq) return;
+        await this.loadPose(this.activePoseId, this.poseNormTime, this.posePlaying);
+        if (this.disposed || seq !== this.modeLoadSeq) return;
+        this.flyToPreset('front');
+        this.callbacks.onModelLoaded?.('pose-studio', [], this.joints);
+        return;
+      }
 
-    if (mode === 'articulation') {
-      await this.ensureArticulationRigLoaded();
-      this.applyArticulationCurrentState();
-      this.flyToPreset('front');
-      this.callbacks.onModelLoaded?.('articulation', [], this.joints);
-      return;
-    }
+      if (mode === 'articulation') {
+        await this.ensureArticulationRigLoaded();
+        if (this.disposed || seq !== this.modeLoadSeq) return;
+        this.applyArticulationCurrentState();
+        this.flyToPreset('front');
+        this.callbacks.onModelLoaded?.('articulation', [], this.joints);
+        return;
+      }
 
-    if (this.loadedGroups[mode] && this.loadedItems[mode]) {
+      if (this.loadedGroups[mode] && this.loadedItems[mode]) {
+        this.applyVisualState();
+        this.rebuildForceVector();
+        this.callbacks.onModelLoaded?.(mode, this.loadedItems[mode]!, this.joints);
+        return;
+      }
+
+      if (mode === 'pbr-muscles') {
+        await this.loadPbrMusclesModel();
+      } else {
+        await this.loadFullDissectionModel();
+      }
+
+      if (this.disposed || seq !== this.modeLoadSeq || this.activeMode !== mode) return;
       this.applyVisualState();
       this.rebuildForceVector();
-      this.callbacks.onModelLoaded?.(mode, this.loadedItems[mode]!, this.joints);
-      return;
+      this.callbacks.onModelLoaded?.(mode, this.loadedItems[mode] ?? [], this.joints);
+    } catch (err) {
+      if (this.disposed || seq !== this.modeLoadSeq) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.callbacks.onLoadError?.(mode, msg);
     }
-
-    if (mode === 'pbr-muscles') {
-      await this.loadPbrMusclesModel();
-    } else {
-      await this.loadFullDissectionModel();
-    }
-
-    this.applyVisualState();
-    this.rebuildForceVector();
   }
 
   // ===================== ANATOMICAL ARTICULATION LAB METHODS =====================
 
   private async ensureArticulationRigLoaded(): Promise<void> {
     if (this.articulationRig) return;
+    if (this.inFlightArticulation) return this.inFlightArticulation;
 
-    this.callbacks.onLoadingProgress?.('articulation', 10, '64-본 전신 해부학 스켈레톤 및 GPU 스키닝 구축 중...');
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      this.gltfLoader.load(
-        assetUrl('models/body.glb'),
-        (g) => resolve(g),
-        (ev) => {
-          const pct = ev.total ? Math.round((ev.loaded / ev.total) * 70) + 12 : 55;
-          this.callbacks.onLoadingProgress?.('articulation', Math.min(pct, 85), '실제 뼈·근육 826개 메쉬 디코딩 중...');
-        },
-        reject
-      );
+    this.inFlightArticulation = (async () => {
+      if (this.activeMode === 'articulation') {
+        this.callbacks.onLoadingProgress?.('articulation', 10, '64-본 전신 해부학 스켈레톤 및 GPU 스키닝 구축 중...');
+      }
+      const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+        this.gltfLoader.load(
+          assetUrl('models/body.glb'),
+          (g) => resolve(g),
+          (ev) => {
+            if (this.disposed || this.activeMode !== 'articulation') return;
+            const pct = ev.total ? Math.round((ev.loaded / ev.total) * 70) + 12 : 55;
+            this.callbacks.onLoadingProgress?.('articulation', Math.min(pct, 85), '실제 뼈·근육 826개 메쉬 디코딩 중...');
+          },
+          reject
+        );
+      });
+
+      if (this.disposed) {
+        disposeObjectTree(gltf.scene);
+        return;
+      }
+
+      if (this.activeMode === 'articulation') {
+        this.callbacks.onLoadingProgress?.('articulation', 90, '관절 피벗 계층 및 근섬유 스킨 가중치 계산 중...');
+      }
+      const rig = buildAnatomicalRigFromBodyGltf(gltf.scene);
+      // Dispose raw source GLTF geometries/materials (preserving any textures cloned into rig materials)
+      disposeObjectTree(gltf.scene, undefined, false);
+
+      if (this.disposed) {
+        disposeObjectTree(rig.rigRoot);
+        return;
+      }
+      this.articulationRig = rig;
+      this.articulationBoneMeshes = rig.meshes.filter((rm) => rm.isBone).map((rm) => rm.mesh);
+      this.articulationPivotDots = Array.from(rig.pivotMarkers.values());
+      this.articulationRoot.add(rig.rigRoot);
+      if (this.activeMode === 'articulation') {
+        this.callbacks.onLoadingProgress?.('articulation', 100, '완료');
+      }
+    })().finally(() => {
+      this.inFlightArticulation = null;
     });
 
-    this.callbacks.onLoadingProgress?.('articulation', 90, '관절 피벗 계층 및 근섬유 스킨 가중치 계산 중...');
-    const rig = buildAnatomicalRigFromBodyGltf(gltf.scene);
-    this.articulationRig = rig;
-    this.articulationRoot.add(rig.rigRoot);
-    this.callbacks.onLoadingProgress?.('articulation', 100, '완료');
+    return this.inFlightArticulation;
   }
 
   private updateArticulationStrainAndStyle(telemetry: MuscleTelemetryItem[], emitUi = true) {
@@ -545,13 +755,13 @@ export class AnatomyViewportEngine {
       !this.articulationOpts.gizmoEnabled ||
       !this.articulationSelectedBone
     ) {
-      this.transformControls.detach();
+      this.detachGizmoSafely();
       return;
     }
 
     const bone = this.articulationRig.bones.get(this.articulationSelectedBone);
     if (!bone) {
-      this.transformControls.detach();
+      this.detachGizmoSafely();
       return;
     }
 
@@ -581,10 +791,17 @@ export class AnatomyViewportEngine {
         this.transformControls.showX = false;
         this.transformControls.showY = false;
         this.transformControls.showZ = true;
-      } else if (bId === 'mandible' || bId.startsWith('knee_')) {
+      } else if (bId === 'mandible') {
         // Hinge + Axial
         this.transformControls.showX = true;
         this.transformControls.showY = true;
+        this.transformControls.showZ = false;
+      } else if (bId.startsWith('knee_')) {
+        // Axial tibial rotation unlocks only once knee is flexed >= 5 deg
+        const sChar = bId.endsWith('_l') ? 'l' : 'r';
+        const kneeFlex = this.articulationDofs[`knee_flex_${sChar}`] ?? 0;
+        this.transformControls.showX = true;
+        this.transformControls.showY = kneeFlex >= 5;
         this.transformControls.showZ = false;
       } else if (bId.startsWith('wrist_')) {
         // 2-Axis Condyloid
@@ -630,6 +847,32 @@ export class AnatomyViewportEngine {
     this.articulationHighlightedMuscles = new Set(highlightedMuscles);
     if (this.activeMode === 'articulation' && this.articulationRig && !this.isGizmoDragging) {
       this.applyArticulationCurrentState();
+    }
+  }
+
+  /** Lightweight display-only muscle highlight update (avoids re-running 64-bone FK & telemetry on hover). */
+  public setArticulationHighlightedMuscles(highlightedMuscles: string[]) {
+    this.articulationHighlightedMuscles = new Set(highlightedMuscles);
+    if (this.activeMode === 'articulation' && this.articulationRig) {
+      this.articulationRig.applyDisplayStyle(
+        this.articulationOpts,
+        this.articulationSelectedBone,
+        this.articulationHighlightedMuscles,
+        this.articulationStrainMap
+      );
+    }
+  }
+
+  /** Stops motion playback synchronously WITHOUT emitting a stale DOF snapshot that would overwrite user edits. */
+  public pauseArticulationMotionSilently() {
+    if (!this.articulationMotionPlaying) return;
+    this.articulationMotionPlaying = false;
+    if (this.articulationMotionClip) {
+      this.callbacks.onArticulationMotionTimeUpdate?.(
+        this.articulationMotionTime,
+        getMotionDuration(this.articulationMotionClip),
+        false
+      );
     }
   }
 
@@ -724,7 +967,7 @@ export class AnatomyViewportEngine {
 
   public focusArticulationBone(boneId: ArticulationBoneId) {
     if (!this.articulationRig) return;
-    this.articulationRig.rigRoot.updateMatrixWorld(true);
+    this.articulationRig.rootBone.updateMatrixWorld(true);
     const bone = this.articulationRig.bones.get(boneId);
     if (!bone) return;
     const wp = bone.getWorldPosition(new THREE.Vector3());
@@ -739,31 +982,36 @@ export class AnatomyViewportEngine {
     const dir = isDetail
       ? new THREE.Vector3(sideSign * 0.55, 0.22, 0.82).normalize()
       : new THREE.Vector3(wp.x * 0.65, 0.16, 1).normalize();
-    this.startCameraTween(wp.clone().addScaledVector(dir, dist), wp, 520);
+    if (this.isOrtho) {
+      const safeDist = Math.max(dist, 3.2);
+      const targetHalfH = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5)) * dist;
+      const targetZoom = THREE.MathUtils.clamp(this.orthoCamera.top / Math.max(targetHalfH, 0.05), 0.4, 12.0);
+      this.startCameraTween(wp.clone().addScaledVector(dir, safeDist), wp, 520, targetZoom);
+    } else {
+      this.startCameraTween(wp.clone().addScaledVector(dir, dist), wp, 520);
+    }
   }
 
   private raycastArticulationBone(clientX: number, clientY: number): ArticulationBoneId | null {
     if (!this.articulationRig) return null;
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
+    if (rect.width <= 0 || rect.height <= 0) return null;
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.activeCamera);
 
     // 1. Prioritize clickable 3D joint pivot spheres first (instant & unambiguous!)
-    const pivots = Array.from(this.articulationRig.pivotMarkers.values()).filter((m) => m.visible);
-    if (pivots.length > 0) {
-      const pHits = this.raycaster.intersectObjects(pivots, false);
+    if (this.articulationOpts.showJointPivots && this.articulationPivotDots.length > 0) {
+      const pHits = this.raycaster.intersectObjects(this.articulationPivotDots, false);
       if (pHits.length > 0) {
         const bId = pHits[0].object.userData.articulationBoneId as ArticulationBoneId | undefined;
         if (bId) return bId;
       }
     }
 
-    // 2. Fallback: raycast visible rigid bones directly
-    const boneMeshes = this.articulationRig.meshes
-      .filter((rm) => rm.isBone && rm.mesh.visible)
-      .map((rm) => rm.mesh);
-    const hits = this.raycaster.intersectObjects(boneMeshes, false);
+    // 2. Fallback: sync O(1) posed bone bounding spheres so clicking ANY posed bone always hits accurately!
+    this.articulationRig.syncBoneBoundingSpheres();
+    const hits = this.raycaster.intersectObjects(this.articulationBoneMeshes, false);
     if (hits.length > 0) {
       const bId = hits[0].object.userData.articulationBoneId as ArticulationBoneId | undefined;
       if (bId) return bId;
@@ -827,10 +1075,10 @@ export class AnatomyViewportEngine {
   }
 
   private async ensureMannequinLoaded(gender: MannequinGender): Promise<void> {
-    // Toggle visibility of cached mannequins
+    // Toggle visibility of cached mannequins against activeGender
     (['male', 'female'] as MannequinGender[]).forEach((g) => {
       const m = this.mannequins[g];
-      if (m) m.visible = g === gender;
+      if (m) m.visible = g === this.activeGender;
     });
 
     if (this.mannequins[gender]) {
@@ -838,58 +1086,90 @@ export class AnatomyViewportEngine {
       this.applyMannequinMirror();
       return;
     }
+    if (this.inFlightMannequins[gender]) {
+      await this.inFlightMannequins[gender];
+      return;
+    }
 
-    const url = assetUrl(gender === 'male' ? 'poses/mannequin-male.glb' : 'poses/mannequin-female.glb');
-    this.callbacks.onLoadingProgress?.('pose-studio', 20, `${gender === 'male' ? '남성' : '여성'} CC0 드로잉 마네킹 불러오는 중...`);
-
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      this.gltfLoader.load(
-        url,
-        (g) => resolve(g),
-        (ev) => {
-          const pct = ev.total ? Math.round((ev.loaded / ev.total) * 65) + 20 : 60;
-          this.callbacks.onLoadingProgress?.('pose-studio', Math.min(pct, 88), '66-본 스켈레톤 마네킹 준비 중...');
-        },
-        reject
-      );
-    });
-
-    const wrapper = new THREE.Group();
-    const model = gltf.scene;
-    const baseScale = 1.07; // 1.83m -> ~1.96m matching anatomy viewport framing
-    model.scale.setScalar(baseScale);
-    wrapper.add(model);
-
-    const boneMap = new Map<string, THREE.Bone>();
-    model.traverse((obj) => {
-      if (obj instanceof THREE.Bone) {
-        boneMap.set(obj.name, obj);
+    this.inFlightMannequins[gender] = (async () => {
+      const url = assetUrl(gender === 'male' ? 'poses/mannequin-male.glb' : 'poses/mannequin-female.glb');
+      if (this.activeMode === 'pose-studio') {
+        this.callbacks.onLoadingProgress?.('pose-studio', 20, `${gender === 'male' ? '남성' : '여성'} CC0 드로잉 마네킹 불러오는 중...`);
       }
-      if (obj instanceof THREE.SkinnedMesh || obj instanceof THREE.Mesh) {
-        obj.frustumCulled = false; // prevent culling during dramatic flips/jumps
+
+      const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+        this.gltfLoader.load(
+          url,
+          (g) => resolve(g),
+          (ev) => {
+            if (this.disposed || this.activeMode !== 'pose-studio') return;
+            const pct = ev.total ? Math.round((ev.loaded / ev.total) * 65) + 20 : 60;
+            this.callbacks.onLoadingProgress?.('pose-studio', Math.min(pct, 88), '66-본 스켈레톤 마네킹 준비 중...');
+          },
+          reject
+        );
+      });
+
+      if (this.disposed) {
+        disposeObjectTree(gltf.scene);
+        return;
       }
+
+      const wrapper = new THREE.Group();
+      const model = gltf.scene;
+      const baseScale = 1.07; // 1.83m -> ~1.96m matching anatomy viewport framing
+      model.scale.setScalar(baseScale);
+      wrapper.add(model);
+
+      // Dispose embedded GLB materials/textures once replaced by our shared drawing shader materials
+      const origMats = new Set<THREE.Material>();
+      const origTex = new Set<THREE.Texture>();
+      const boneMap = new Map<string, THREE.Bone>();
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Bone) {
+          boneMap.set(obj.name, obj);
+        }
+        if (obj instanceof THREE.SkinnedMesh || obj instanceof THREE.Mesh) {
+          obj.frustumCulled = false; // prevent culling during dramatic flips/jumps
+          const m = obj.material;
+          if (Array.isArray(m)) m.forEach((mm) => mm && disposeMaterial(mm, origMats, origTex));
+          else if (m) disposeMaterial(m, origMats, origTex);
+        }
+      });
+
+      this.poseStudioRoot.add(wrapper);
+      this.mannequins[gender] = wrapper;
+      this.mannequinBones[gender] = boneMap;
+      this.mannequinMixers[gender] = new THREE.AnimationMixer(model);
+
+      (['male', 'female'] as MannequinGender[]).forEach((g) => {
+        const m = this.mannequins[g];
+        if (m) m.visible = g === this.activeGender;
+      });
+
+      this.applyMannequinShader(this.activeShader);
+      this.applyMannequinMirror();
+      if (this.activeMode === 'pose-studio') {
+        this.callbacks.onLoadingProgress?.('pose-studio', 100, '완료');
+      }
+    })().finally(() => {
+      delete this.inFlightMannequins[gender];
     });
 
-    this.poseStudioRoot.add(wrapper);
-    this.mannequins[gender] = wrapper;
-    this.mannequinBones[gender] = boneMap;
-    this.mannequinMixers[gender] = new THREE.AnimationMixer(model);
-
-    (['male', 'female'] as MannequinGender[]).forEach((g) => {
-      const m = this.mannequins[g];
-      if (m) m.visible = g === gender;
-    });
-
-    this.applyMannequinShader(this.activeShader);
-    this.applyMannequinMirror();
-    this.callbacks.onLoadingProgress?.('pose-studio', 100, '완료');
+    await this.inFlightMannequins[gender];
   }
 
   public async setMannequinGender(gender: MannequinGender): Promise<void> {
     this.activeGender = gender;
     if (this.activeMode !== 'pose-studio') return;
-    await this.ensureMannequinLoaded(gender);
-    await this.loadPose(this.activePoseId, this.poseNormTime, this.posePlaying);
+    try {
+      await this.ensureMannequinLoaded(gender);
+      if (this.disposed || this.activeMode !== 'pose-studio' || this.activeGender !== gender) return;
+      await this.loadPose(this.activePoseId, this.poseNormTime, this.posePlaying);
+    } catch (err) {
+      if (this.disposed || this.activeMode !== 'pose-studio' || this.activeGender !== gender) return;
+      this.callbacks.onLoadError?.('pose-studio', err instanceof Error ? err.message : String(err));
+    }
   }
 
   public setMannequinShader(shader: MannequinShader): void {
@@ -897,42 +1177,46 @@ export class AnatomyViewportEngine {
     this.applyMannequinShader(shader);
   }
 
-  private applyMannequinShader(shader: MannequinShader) {
-    const createMat = (): THREE.Material => {
-      if (shader === 'wood') {
-        return new THREE.MeshStandardMaterial({
-          color: 0xd4a373,
-          roughness: 0.6,
-          metalness: 0.04,
-          side: THREE.DoubleSide,
-        });
-      }
-      if (shader === 'cel') {
-        return new THREE.MeshToonMaterial({
-          color: 0xe2e8f0,
-          gradientMap: this.toonGradientTex,
-          side: THREE.DoubleSide,
-        });
-      }
-      if (shader === 'wire') {
-        return new THREE.MeshStandardMaterial({
-          color: 0x64748b,
-          roughness: 0.5,
-          metalness: 0.1,
-          wireframe: true,
-          side: THREE.DoubleSide,
-        });
-      }
+  private getOrCreateMannequinShaderMat(shader: MannequinShader): THREE.Material {
+    const cached = this.mannequinShaderMats[shader];
+    if (cached) return cached;
+    let mat: THREE.Material;
+    if (shader === 'wood') {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0xd4a373,
+        roughness: 0.6,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
+    } else if (shader === 'cel') {
+      mat = new THREE.MeshToonMaterial({
+        color: 0xe2e8f0,
+        gradientMap: this.toonGradientTex,
+        side: THREE.DoubleSide,
+      });
+    } else if (shader === 'wire') {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.5,
+        metalness: 0.1,
+        wireframe: true,
+        side: THREE.DoubleSide,
+      });
+    } else {
       // plaster (classic matte sculptor's clay/gypsum for value study)
-      return new THREE.MeshStandardMaterial({
+      mat = new THREE.MeshStandardMaterial({
         color: 0xe8e2d8,
         roughness: 0.78,
         metalness: 0.02,
         side: THREE.DoubleSide,
       });
-    };
+    }
+    this.mannequinShaderMats[shader] = mat;
+    return mat;
+  }
 
-    const mat = createMat();
+  private applyMannequinShader(shader: MannequinShader) {
+    const mat = this.getOrCreateMannequinShaderMat(shader);
     (['male', 'female'] as MannequinGender[]).forEach((g) => {
       const grp = this.mannequins[g];
       if (!grp) return;
@@ -947,7 +1231,9 @@ export class AnatomyViewportEngine {
   public setPoseMirrored(mirrored: boolean) {
     this.poseMirrored = mirrored;
     this.applyMannequinMirror();
-    this.updatePoseSkeletonOverlay();
+    if (this.activeMode === 'pose-studio') {
+      this.evaluatePoseAtNormalizedTime(this.poseNormTime);
+    }
   }
 
   private applyMannequinMirror() {
@@ -963,36 +1249,55 @@ export class AnatomyViewportEngine {
   }
 
   public async loadPose(poseId: string, normTime = 0.45, autoPlay = false): Promise<void> {
+    const seq = ++this.poseLoadSeq;
     this.activePoseId = poseId;
     this.posePlaying = autoPlay;
-    await this.ensureMannequinLoaded(this.activeGender);
+    try {
+      await this.ensureMannequinLoaded(this.activeGender);
+      if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq) return;
 
-    let clip = this.poseClipCache.get(poseId);
-    if (!clip) {
-      const gltf = await new Promise<{ animations: THREE.AnimationClip[] }>((resolve, reject) => {
-        this.gltfLoader.load(assetUrl(`poses/animations/${poseId}.glb`), (g) => resolve(g), undefined, reject);
-      });
-      if (!gltf.animations || gltf.animations.length === 0) return;
-      clip = gltf.animations[0];
-      this.poseClipCache.set(poseId, clip);
+      let clip = this.poseClipCache.get(poseId) ?? null;
+      if (!clip) {
+        let clipPromise = this.inFlightPoseClips.get(poseId);
+        if (!clipPromise) {
+          clipPromise = new Promise<{ animations: THREE.AnimationClip[]; scene?: THREE.Group }>((resolve, reject) => {
+            this.gltfLoader.load(assetUrl(`poses/animations/${poseId}.glb`), (g) => resolve(g), undefined, reject);
+          })
+            .then((gltf) => {
+              if (gltf.scene) disposeObjectTree(gltf.scene);
+              const found = gltf.animations && gltf.animations.length > 0 ? gltf.animations[0] : null;
+              if (found) this.poseClipCache.set(poseId, found);
+              return found;
+            })
+            .finally(() => {
+              this.inFlightPoseClips.delete(poseId);
+            });
+          this.inFlightPoseClips.set(poseId, clipPromise);
+        }
+        clip = await clipPromise;
+        if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq || !clip) return;
+      }
+
+      const mixer = this.mannequinMixers[this.activeGender];
+      if (!mixer) return;
+
+      mixer.stopAllAction();
+      const action = mixer.clipAction(clip);
+      action.reset();
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.play();
+      this.activeAction = action;
+
+      this.poseDuration = Math.max(clip.duration, 0.05);
+      this.poseNormTime = THREE.MathUtils.clamp(normTime, 0, 0.999);
+      this.evaluatePoseAtNormalizedTime(this.poseNormTime);
+
+      this.callbacks.onPoseLoaded?.(poseId, this.poseDuration);
+      this.callbacks.onPoseTimeUpdate?.(this.poseNormTime, this.poseDuration);
+    } catch (err) {
+      if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq) return;
+      this.callbacks.onLoadError?.('pose-studio', err instanceof Error ? err.message : String(err));
     }
-
-    const mixer = this.mannequinMixers[this.activeGender];
-    if (!mixer) return;
-
-    mixer.stopAllAction();
-    const action = mixer.clipAction(clip);
-    action.reset();
-    action.setLoop(THREE.LoopRepeat, Infinity);
-    action.play();
-    this.activeAction = action;
-
-    this.poseDuration = Math.max(clip.duration, 0.05);
-    this.poseNormTime = THREE.MathUtils.clamp(normTime, 0, 0.999);
-    this.evaluatePoseAtNormalizedTime(this.poseNormTime);
-
-    this.callbacks.onPoseLoaded?.(poseId, this.poseDuration);
-    this.callbacks.onPoseTimeUpdate?.(this.poseNormTime, this.poseDuration);
   }
 
   public setPosePlaying(playing: boolean) {
@@ -1034,8 +1339,9 @@ export class AnatomyViewportEngine {
       if (xDeg === 0 && yDeg === 0 && zDeg === 0) return;
       const b = bones.get(boneName);
       if (!b) return;
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(xDeg * deg, yDeg * deg, zDeg * deg, 'YXZ'));
-      b.quaternion.multiply(q);
+      this.poseTmpEuler.set(xDeg * deg, yDeg * deg, zDeg * deg, 'YXZ');
+      this.poseTmpQuat.setFromEuler(this.poseTmpEuler);
+      b.quaternion.multiply(this.poseTmpQuat);
     };
 
     mulEuler('head', tw.headPitch * 0.7, tw.headYaw * 0.7, 0);
@@ -1053,9 +1359,8 @@ export class AnatomyViewportEngine {
     wrapper.updateMatrixWorld(true);
     const pelvis = bones.get('pelvis');
     if (pelvis) {
-      const pw = new THREE.Vector3();
-      pelvis.getWorldPosition(pw);
-      wrapper.position.set(-pw.x, 0, -pw.z);
+      const e = pelvis.matrixWorld.elements;
+      wrapper.position.set(-e[12], 0, -e[14]);
       wrapper.updateMatrixWorld(true);
     }
   }
@@ -1065,20 +1370,24 @@ export class AnatomyViewportEngine {
     const bones = this.mannequinBones[this.activeGender];
     if (!bones) return;
 
+    let poolIdx = 0;
     const getPos = (name: string): THREE.Vector3 | null => {
       const b = bones.get(name);
       if (!b) return null;
-      return b.getWorldPosition(new THREE.Vector3());
+      const e = b.matrixWorld.elements;
+      return this.poseBonePosPool[poolIdx++].set(e[12], e[13], e[14]);
     };
 
     const setLinePts = (line: THREE.Line | undefined, pts: Array<THREE.Vector3 | null>) => {
       if (!line) return;
-      const valid = pts.filter((p): p is THREE.Vector3 => p !== null);
-      if (valid.length < 2) return;
       const attr = line.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < valid.length && i < attr.count; i++) {
-        attr.setXYZ(i, valid[i].x, valid[i].y, valid[i].z);
+      let count = 0;
+      for (let i = 0; i < pts.length && count < attr.count; i++) {
+        const p = pts[i];
+        if (!p) continue;
+        attr.setXYZ(count++, p.x, p.y, p.z);
       }
+      if (count < 2) return;
       attr.needsUpdate = true;
     };
 
@@ -1088,7 +1397,7 @@ export class AnatomyViewportEngine {
     const s3 = getPos('spine_03');
     const neck = getPos('neck_01');
     const head = getPos('head');
-    const headTop = getPos('head_leaf') || (head ? head.clone().add(new THREE.Vector3(0, 0.14, 0)) : null);
+    const headTop = getPos('head_leaf') || (head ? this.poseTmpHeadTop.set(head.x, head.y + 0.14, head.z) : null);
 
     const uaL = getPos('upperarm_l');
     const laL = getPos('lowerarm_l');
@@ -1114,32 +1423,18 @@ export class AnatomyViewportEngine {
 
     // Plumb line (Center of gravity vertical drop from pelvis to floor)
     if (pelvis) {
-      const floorPt = new THREE.Vector3(pelvis.x, 0.006, pelvis.z);
-      setLinePts(this.poseSkelLines.plumb, [pelvis, floorPt]);
+      this.poseTmpFloor.set(pelvis.x, 0.006, pelvis.z);
+      setLinePts(this.poseSkelLines.plumb, [pelvis, this.poseTmpFloor]);
       if (this.poseSkelLines.plumbRing) {
-        this.poseSkelLines.plumbRing.position.copy(floorPt);
+        this.poseSkelLines.plumbRing.position.copy(this.poseTmpFloor);
       }
     }
 
     // Limbs LineSegments
-    const segPairs: Array<[THREE.Vector3 | null, THREE.Vector3 | null]> = [
-      [uaL, laL],
-      [laL, hL],
-      [uaR, laR],
-      [laR, hR],
-      [thL, caL],
-      [caL, ftL],
-      [ftL, baL],
-      [thR, caR],
-      [caR, ftR],
-      [ftR, baR],
-      [s3, uaL],
-      [s3, uaR],
-    ];
     if (this.poseSkelLines.limbs) {
       const attr = this.poseSkelLines.limbs.geometry.attributes.position as THREE.BufferAttribute;
       let idx = 0;
-      for (const [a, b] of segPairs) {
+      const writeSeg = (a: THREE.Vector3 | null, b: THREE.Vector3 | null) => {
         if (a && b) {
           attr.setXYZ(idx++, a.x, a.y, a.z);
           attr.setXYZ(idx++, b.x, b.y, b.z);
@@ -1147,19 +1442,32 @@ export class AnatomyViewportEngine {
           attr.setXYZ(idx++, 0, -10, 0);
           attr.setXYZ(idx++, 0, -10, 0);
         }
-      }
+      };
+      writeSeg(uaL, laL);
+      writeSeg(laL, hL);
+      writeSeg(uaR, laR);
+      writeSeg(laR, hR);
+      writeSeg(thL, caL);
+      writeSeg(caL, ftL);
+      writeSeg(ftL, baL);
+      writeSeg(thR, caR);
+      writeSeg(caR, ftR);
+      writeSeg(ftR, baR);
+      writeSeg(s3, uaL);
+      writeSeg(s3, uaR);
       attr.needsUpdate = true;
     }
 
     // Joint spheres
-    const dotPts = [pelvis, s2, neck, head, uaL, laL, hL, uaR, laR, hR, thL, caL, ftL, thR, caR, ftR];
     if (this.poseSkelLines.jointDots) {
-      const m4 = new THREE.Matrix4();
-      dotPts.forEach((pt, i) => {
+      const dotPts = [pelvis, s2, neck, head, uaL, laL, hL, uaR, laR, hR, thL, caL, ftL, thR, caR, ftR];
+      const m4 = this.poseTmpMat4;
+      for (let i = 0; i < dotPts.length; i++) {
+        const pt = dotPts[i];
         if (pt) m4.makeTranslation(pt.x, pt.y, pt.z);
         else m4.makeTranslation(0, -10, 0);
-        this.poseSkelLines.jointDots!.setMatrixAt(i, m4);
-      });
+        this.poseSkelLines.jointDots.setMatrixAt(i, m4);
+      }
       this.poseSkelLines.jointDots.instanceMatrix.needsUpdate = true;
     }
   }
@@ -1228,284 +1536,355 @@ export class AnatomyViewportEngine {
   }
 
   private async loadPbrMusclesModel(): Promise<void> {
-    this.callbacks.onLoadingProgress?.('pbr-muscles', 5, '해부학 매니페스트 불러오는 중...');
-    const manifestResp = await fetch(assetUrl('models/male_manifest.json'));
-    const manifest: RawManifest = await manifestResp.json();
+    if (this.loadedGroups['pbr-muscles']) return;
+    if (this.inFlightPbr) return this.inFlightPbr;
 
-    this.joints = enrichJoints(manifest.joints || []);
-    this.buildJointOverlays();
-
-    const meshNameToRegion = new Map<string, RawManifestRegion>();
-    for (const r of manifest.regions) {
-      for (const mn of r.meshNames) {
-        meshNameToRegion.set(mn, r);
+    this.inFlightPbr = (async () => {
+      if (this.activeMode === 'pbr-muscles') {
+        this.callbacks.onLoadingProgress?.('pbr-muscles', 5, '해부학 매니페스트 불러오는 중...');
       }
-    }
-
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      this.gltfLoader.load(
-        assetUrl('models/male.glb'),
-        (g) => resolve(g),
-        (ev) => {
-          const pct = ev.total ? Math.round((ev.loaded / ev.total) * 78) + 10 : 45;
-          this.callbacks.onLoadingProgress?.('pbr-muscles', Math.min(pct, 88), 'PBR 고해상도 3D 근육 모델 디코딩 중...');
-        },
-        reject
-      );
-    });
-
-    this.callbacks.onLoadingProgress?.('pbr-muscles', 92, 'BVH 가속 충돌 트리 및 한국어 DB 매핑 중...');
-
-    const group = gltf.scene;
-    const managed: ManagedMesh[] = [];
-    const items: SceneItem[] = [];
-    const itemsByUid = new Map<string, SceneItem>();
-
-    // Helper to match both single-primitive meshes and multi-primitive child meshes
-    // (Three.js GLTFLoader splits multi-material glTF meshes into a parent Group named <meshName>
-    //  with child Meshes named <meshName>_1, <meshName>_2, ...)
-    const resolveRegionForMesh = (meshObj: THREE.Mesh): RawManifestRegion | undefined => {
-      if (meshNameToRegion.has(meshObj.name)) return meshNameToRegion.get(meshObj.name);
-      if (meshObj.parent && meshNameToRegion.has(meshObj.parent.name)) {
-        return meshNameToRegion.get(meshObj.parent.name);
+      const manifestResp = await fetch(assetUrl('models/male_manifest.json'));
+      if (!manifestResp.ok) {
+        throw new Error(`Failed to load male_manifest.json (HTTP ${manifestResp.status})`);
       }
-      const stripped = meshObj.name.replace(/_\d+$/, '');
-      if (meshNameToRegion.has(stripped)) return meshNameToRegion.get(stripped);
-      return undefined;
-    };
+      const manifest: RawManifest = await manifestResp.json();
+      if (this.disposed) return;
 
-    group.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      obj.geometry.computeBoundsTree?.();
+      if (this.joints.length === 0) {
+        this.joints = enrichJoints(manifest.joints || []);
+        this.buildJointOverlays();
+      }
 
-      const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const clonedMats = rawMats.map((m) => {
-        const cloned = m.clone() as THREE.MeshStandardMaterial;
-        cloned.clipShadows = true;
-        return cloned;
-      });
-      obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
-
-      const reg = resolveRegionForMesh(obj);
-      let sceneItem: SceneItem | null = null;
-      let contextKind: ManagedMesh['contextKind'] = 'muscle';
-
-      if (reg) {
-        const uid = `pbr:${reg.id}`;
-        let existing = itemsByUid.get(uid);
-        if (!existing) {
-          const info = resolveStructureInfo(
-            reg.label,
-            reg.region === 'achilles-tendon' ? 'tendon' : 'muscle',
-            reg.region
-          );
-          existing = {
-            uid,
-            infoId: info.id,
-            meshName: reg.meshNames[0] || obj.name,
-            side: reg.side,
-            category: info.category,
-            info,
-            focusTarget: reg.focus?.target,
-            focusDirection: reg.focus?.direction,
-            muscleGroupKey: reg.muscle,
-          };
-          itemsByUid.set(uid, existing);
-          items.push(existing);
+      const meshNameToRegion = new Map<string, RawManifestRegion>();
+      for (const r of manifest.regions) {
+        for (const mn of r.meshNames) {
+          meshNameToRegion.set(mn, r);
         }
-        sceneItem = existing;
-        contextKind = 'muscle';
-        obj.userData.uid = uid;
-      } else {
-        const matName = clonedMats[0]?.name?.toLowerCase() || '';
-        const parentName = obj.parent && obj.parent !== group ? obj.parent.name : '';
-        const lname = `${obj.name} ${parentName}`.toLowerCase();
-        if (matName.includes('neutral') || lname.includes('surface')) {
-          contextKind = 'skin';
-          clonedMats.forEach((cm) => {
-            cm.roughness = 0.72;
-            cm.metalness = 0.04;
-          });
-        } else if (matName.includes('muscle') || matName.includes('tendon') || lname.includes('extensor') || lname.includes('iliotibial')) {
+      }
+
+      const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+        this.gltfLoader.load(
+          assetUrl('models/male.glb'),
+          (g) => resolve(g),
+          (ev) => {
+            if (this.disposed || this.activeMode !== 'pbr-muscles') return;
+            const pct = ev.total ? Math.round((ev.loaded / ev.total) * 78) + 10 : 45;
+            this.callbacks.onLoadingProgress?.('pbr-muscles', Math.min(pct, 88), 'PBR 고해상도 3D 근육 모델 디코딩 중...');
+          },
+          reject
+        );
+      });
+
+      if (this.disposed) {
+        disposeObjectTree(gltf.scene);
+        return;
+      }
+
+      if (this.activeMode === 'pbr-muscles') {
+        this.callbacks.onLoadingProgress?.('pbr-muscles', 92, 'BVH 가속 충돌 트리 및 한국어 DB 매핑 중...');
+      }
+
+      const group = gltf.scene;
+      const managed: ManagedMesh[] = [];
+      const managedByUid = new Map<string, ManagedMesh[]>();
+      const items: SceneItem[] = [];
+      const itemsByUid = new Map<string, SceneItem>();
+
+      // Helper to match both single-primitive meshes and multi-primitive child meshes
+      const resolveRegionForMesh = (meshObj: THREE.Mesh): RawManifestRegion | undefined => {
+        if (meshNameToRegion.has(meshObj.name)) return meshNameToRegion.get(meshObj.name);
+        if (meshObj.parent && meshNameToRegion.has(meshObj.parent.name)) {
+          return meshNameToRegion.get(meshObj.parent.name);
+        }
+        const stripped = meshObj.name.replace(/_\d+$/, '');
+        if (meshNameToRegion.has(stripped)) return meshNameToRegion.get(stripped);
+        return undefined;
+      };
+
+      const replacedRawMats = new Set<THREE.Material>();
+      group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.geometry.computeBoundsTree?.();
+
+        const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const clonedMats = rawMats.map((m) => {
+          replacedRawMats.add(m);
+          const cloned = m.clone() as THREE.MeshStandardMaterial;
+          cloned.clipShadows = true;
+          return cloned;
+        });
+        obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
+
+        const reg = resolveRegionForMesh(obj);
+        let sceneItem: SceneItem | null = null;
+        let contextKind: ManagedMesh['contextKind'] = 'muscle';
+
+        if (reg) {
+          const uid = `pbr:${reg.id}`;
+          let existing = itemsByUid.get(uid);
+          if (!existing) {
+            const info = resolveStructureInfo(
+              reg.label,
+              reg.region === 'achilles-tendon' ? 'tendon' : 'muscle',
+              reg.region
+            );
+            existing = {
+              uid,
+              infoId: info.id,
+              meshName: reg.meshNames[0] || obj.name,
+              side: reg.side,
+              category: info.category,
+              info,
+              focusTarget: reg.focus?.target,
+              focusDirection: reg.focus?.direction,
+              muscleGroupKey: reg.muscle,
+            };
+            itemsByUid.set(uid, existing);
+            items.push(existing);
+          }
+          sceneItem = existing;
           contextKind = 'muscle';
-        } else if (matName.includes('cartilage')) {
-          contextKind = 'cartilage';
-        } else if (matName.includes('bone') || lname.includes('sternum') || lname.includes('atlas-c1')) {
-          contextKind = 'bone';
+          obj.userData.uid = uid;
         } else {
-          contextKind = 'bone';
+          const matName = clonedMats[0]?.name?.toLowerCase() || '';
+          const parentName = obj.parent && obj.parent !== group ? obj.parent.name : '';
+          const lname = `${obj.name} ${parentName}`.toLowerCase();
+          if (matName.includes('neutral') || lname.includes('surface')) {
+            contextKind = 'skin';
+            clonedMats.forEach((cm) => {
+              cm.roughness = 0.72;
+              cm.metalness = 0.04;
+            });
+          } else if (matName.includes('muscle') || matName.includes('tendon') || lname.includes('extensor') || lname.includes('iliotibial')) {
+            contextKind = 'muscle';
+          } else if (matName.includes('cartilage')) {
+            contextKind = 'cartilage';
+          } else if (matName.includes('bone') || lname.includes('sternum') || lname.includes('atlas-c1')) {
+            contextKind = 'bone';
+          } else {
+            contextKind = 'bone';
+          }
         }
-      }
 
-      managed.push({
-        uid: sceneItem ? sceneItem.uid : `ctx:${obj.name}:${managed.length}`,
-        mesh: obj,
-        item: sceneItem,
-        contextKind,
-        originalMaterials: clonedMats,
-        baseColors: clonedMats.map((cm) => cm.color.clone()),
-        baseEmissives: clonedMats.map((cm) => (cm.emissive ? cm.emissive.clone() : new THREE.Color(0x000000))),
-        baseOpacities: clonedMats.map((cm) => cm.opacity),
-        baseTransparents: clonedMats.map((cm) => cm.transparent),
+        const entry: ManagedMesh = {
+          uid: sceneItem ? sceneItem.uid : `ctx:${obj.name}:${managed.length}`,
+          mesh: obj,
+          item: sceneItem,
+          contextKind,
+          originalMaterials: clonedMats,
+          baseColors: clonedMats.map((cm) => cm.color.clone()),
+          baseEmissives: clonedMats.map((cm) => (cm.emissive ? cm.emissive.clone() : new THREE.Color(0x000000))),
+          baseOpacities: clonedMats.map((cm) => cm.opacity),
+          baseTransparents: clonedMats.map((cm) => cm.transparent),
+        };
+        managed.push(entry);
+        const list = managedByUid.get(entry.uid);
+        if (list) list.push(entry);
+        else managedByUid.set(entry.uid, [entry]);
       });
+      // Dispose unreferenced source materials (textures remain shared with clonedMats)
+      replacedRawMats.forEach((m) => m.dispose());
+
+      this.scene.add(group);
+      this.loadedGroups['pbr-muscles'] = group;
+      this.loadedManaged['pbr-muscles'] = managed;
+      this.loadedManagedByUid['pbr-muscles'] = managedByUid;
+      this.loadedItems['pbr-muscles'] = items;
+      group.visible = this.activeMode === 'pbr-muscles';
+
+      if (this.activeMode === 'pbr-muscles') {
+        this.callbacks.onLoadingProgress?.('pbr-muscles', 100, '완료');
+      }
+    })().finally(() => {
+      this.inFlightPbr = null;
     });
 
-    this.scene.add(group);
-    this.loadedGroups['pbr-muscles'] = group;
-    this.loadedManaged['pbr-muscles'] = managed;
-    this.loadedItems['pbr-muscles'] = items;
-    group.visible = this.activeMode === 'pbr-muscles';
-
-    this.callbacks.onLoadingProgress?.('pbr-muscles', 100, '완료');
-    this.callbacks.onModelLoaded?.('pbr-muscles', items, this.joints);
+    return this.inFlightPbr;
   }
 
   private async loadFullDissectionModel(): Promise<void> {
-    this.callbacks.onLoadingProgress?.('full-dissection', 8, '전신 826개 뼈·근육 정밀 모델 다운로드 중...');
+    if (this.loadedGroups['full-dissection']) return;
+    if (this.inFlightFull) return this.inFlightFull;
 
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      this.gltfLoader.load(
-        assetUrl('models/body.glb'),
-        (g) => resolve(g),
-        (ev) => {
-          const pct = ev.total ? Math.round((ev.loaded / ev.total) * 76) + 10 : 50;
-          this.callbacks.onLoadingProgress?.(
-            'full-dissection',
-            Math.min(pct, 86),
-            'Draco 826개 해부 메쉬 압축 해제 중...'
-          );
-        },
-        reject
-      );
-    });
+    this.inFlightFull = (async () => {
+      if (this.activeMode === 'full-dissection') {
+        this.callbacks.onLoadingProgress?.('full-dissection', 8, '전신 826개 뼈·근육 정밀 모델 다운로드 중...');
+      }
 
-    this.callbacks.onLoadingProgress?.('full-dissection', 90, '좌표 정규화 및 한국어 해부학 DB 매핑 중...');
+      const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+        this.gltfLoader.load(
+          assetUrl('models/body.glb'),
+          (g) => resolve(g),
+          (ev) => {
+            if (this.disposed || this.activeMode !== 'full-dissection') return;
+            const pct = ev.total ? Math.round((ev.loaded / ev.total) * 76) + 10 : 50;
+            this.callbacks.onLoadingProgress?.(
+              'full-dissection',
+              Math.min(pct, 86),
+              'Draco 826개 해부 메쉬 압축 해제 중...'
+            );
+          },
+          reject
+        );
+      });
 
-    const wrapper = new THREE.Group();
-    const rawScene = gltf.scene;
-    wrapper.add(rawScene);
+      if (this.disposed) {
+        disposeObjectTree(gltf.scene);
+        return;
+      }
 
-    // Normalize body.glb to height = 2.0, feet at Y = 0, centered at X=0, Z=0 (matching male.glb)
-    rawScene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(rawScene);
-    const size = box.getSize(new THREE.Vector3());
-    const scaleFactor = size.y > 0 ? 2.0 / size.y : 1;
-    rawScene.scale.setScalar(scaleFactor);
-    rawScene.updateMatrixWorld(true);
+      if (this.activeMode === 'full-dissection') {
+        this.callbacks.onLoadingProgress?.('full-dissection', 90, '좌표 정규화 및 한국어 해부학 DB 매핑 중...');
+      }
 
-    const scaledBox = new THREE.Box3().setFromObject(rawScene);
-    const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
-    rawScene.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
-    wrapper.updateMatrixWorld(true);
+      const wrapper = new THREE.Group();
+      const rawScene = gltf.scene;
+      wrapper.add(rawScene);
 
-    const managed: ManagedMesh[] = [];
-    const items: SceneItem[] = [];
-    const tmpBox = new THREE.Box3();
-    const tmpCenter = new THREE.Vector3();
+      // Normalize body.glb to height = 2.0, feet at Y = 0, centered at X=0, Z=0 (matching male.glb)
+      rawScene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(rawScene);
+      const size = box.getSize(new THREE.Vector3());
+      const scaleFactor = size.y > 0 ? 2.0 / size.y : 1;
+      rawScene.scale.setScalar(scaleFactor);
+      rawScene.updateMatrixWorld(true);
 
-    rawScene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      obj.geometry.computeBoundsTree?.();
+      const scaledBox = new THREE.Box3().setFromObject(rawScene);
+      const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+      rawScene.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+      wrapper.updateMatrixWorld(true);
 
-      const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const matName = (rawMats[0]?.name || '').toLowerCase();
-      const isBoneMat = matName.includes('bone');
+      const managed: ManagedMesh[] = [];
+      const managedByUid = new Map<string, ManagedMesh[]>();
+      const items: SceneItem[] = [];
+      const tmpBox = new THREE.Box3();
+      const tmpCenter = new THREE.Vector3();
+      const replacedRawMats = new Set<THREE.Material>();
 
-      const clonedMats = rawMats.map((m) => {
-        const cloned = m.clone() as THREE.MeshStandardMaterial;
-        if (isBoneMat) {
-          cloned.color.set('#e6dfd0');
-          cloned.roughness = 0.58;
-          cloned.metalness = 0.04;
-        } else {
-          cloned.color.set('#b44444');
-          cloned.roughness = 0.52;
-          cloned.metalness = 0.06;
+      rawScene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.geometry.computeBoundsTree?.();
+
+        const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const matName = (rawMats[0]?.name || '').toLowerCase();
+        const isBoneMat = matName.includes('bone');
+
+        const clonedMats = rawMats.map((m) => {
+          replacedRawMats.add(m);
+          const cloned = m.clone() as THREE.MeshStandardMaterial;
+          if (isBoneMat) {
+            cloned.color.set('#e6dfd0');
+            cloned.roughness = 0.58;
+            cloned.metalness = 0.04;
+          } else {
+            cloned.color.set('#b44444');
+            cloned.roughness = 0.52;
+            cloned.metalness = 0.06;
+          }
+          cloned.clipShadows = true;
+          return cloned;
+        });
+        obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
+
+        const defaultCategory: AnatomyCategory = isBoneMat ? 'bone' : 'muscle';
+        const info = resolveStructureInfo(obj.name || 'Unnamed', defaultCategory);
+
+        // Determine anatomical left/right from normalized world X (+X = Left, -X = Right)
+        tmpBox.setFromObject(obj);
+        tmpBox.getCenter(tmpCenter);
+        let side: SideType = 'center';
+        if (tmpCenter.x > 0.018) side = 'left';
+        else if (tmpCenter.x < -0.018) side = 'right';
+
+        // Refine category visuals for bursae/tendons/cartilage
+        if (info.category === 'cartilage') {
+          clonedMats.forEach((cm) => {
+            cm.color.set('#9ec5d8');
+            cm.roughness = 0.42;
+          });
+        } else if (info.category === 'bursa') {
+          clonedMats.forEach((cm) => {
+            cm.color.set('#60a5fa');
+            cm.roughness = 0.35;
+          });
+        } else if (info.category === 'tendon') {
+          clonedMats.forEach((cm) => {
+            cm.color.set('#d8cbb8');
+            cm.roughness = 0.48;
+          });
         }
-        cloned.clipShadows = true;
-        return cloned;
+
+        const uid = `full:${managed.length}:${obj.name}`;
+        obj.userData.uid = uid;
+
+        const sceneItem: SceneItem = {
+          uid,
+          infoId: info.id,
+          meshName: obj.name,
+          side,
+          category: info.category,
+          info,
+          focusTarget: [tmpCenter.x, tmpCenter.y, tmpCenter.z],
+          focusDirection: [tmpCenter.x * 1.4, 0.15, tmpCenter.z >= 0 ? 1 : -1],
+        };
+        items.push(sceneItem);
+
+        const entry: ManagedMesh = {
+          uid,
+          mesh: obj,
+          item: sceneItem,
+          contextKind: info.category === 'bone' || info.category === 'cartilage' ? 'bone' : 'muscle',
+          originalMaterials: clonedMats,
+          baseColors: clonedMats.map((cm) => cm.color.clone()),
+          baseEmissives: clonedMats.map((cm) => (cm.emissive ? cm.emissive.clone() : new THREE.Color(0x000000))),
+          baseOpacities: clonedMats.map((cm) => cm.opacity),
+          baseTransparents: clonedMats.map((cm) => cm.transparent),
+        };
+        managed.push(entry);
+        managedByUid.set(uid, [entry]);
       });
-      obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
+      replacedRawMats.forEach((m) => m.dispose());
 
-      const defaultCategory: AnatomyCategory = isBoneMat ? 'bone' : 'muscle';
-      const info = resolveStructureInfo(obj.name || 'Unnamed', defaultCategory);
-
-      // Determine anatomical left/right from normalized world X (+X = Left, -X = Right)
-      tmpBox.setFromObject(obj);
-      tmpBox.getCenter(tmpCenter);
-      let side: SideType = 'center';
-      if (tmpCenter.x > 0.018) side = 'left';
-      else if (tmpCenter.x < -0.018) side = 'right';
-
-      // Refine category visuals for bursae/tendons/cartilage
-      if (info.category === 'cartilage') {
-        clonedMats.forEach((cm) => {
-          cm.color.set('#9ec5d8');
-          cm.roughness = 0.42;
-        });
-      } else if (info.category === 'bursa') {
-        clonedMats.forEach((cm) => {
-          cm.color.set('#60a5fa');
-          cm.roughness = 0.35;
-        });
-      } else if (info.category === 'tendon') {
-        clonedMats.forEach((cm) => {
-          cm.color.set('#d8cbb8');
-          cm.roughness = 0.48;
-        });
+      // If joints haven't been loaded yet, fetch manifest for joint anchors too
+      if (this.joints.length === 0) {
+        try {
+          const resp = await fetch(assetUrl('models/male_manifest.json'));
+          if (resp.ok && !this.disposed && this.joints.length === 0) {
+            const manifest: RawManifest = await resp.json();
+            if (!this.disposed && this.joints.length === 0) {
+              this.joints = enrichJoints(manifest.joints || []);
+              this.buildJointOverlays();
+            }
+          }
+        } catch {
+          // optional
+        }
       }
 
-      const uid = `full:${managed.length}:${obj.name}`;
-      obj.userData.uid = uid;
+      if (this.disposed) {
+        disposeObjectTree(wrapper);
+        return;
+      }
 
-      const sceneItem: SceneItem = {
-        uid,
-        infoId: info.id,
-        meshName: obj.name,
-        side,
-        category: info.category,
-        info,
-        focusTarget: [tmpCenter.x, tmpCenter.y, tmpCenter.z],
-        focusDirection: [tmpCenter.x * 1.4, 0.15, tmpCenter.z >= 0 ? 1 : -1],
-      };
-      items.push(sceneItem);
+      this.scene.add(wrapper);
+      this.loadedGroups['full-dissection'] = wrapper;
+      this.loadedManaged['full-dissection'] = managed;
+      this.loadedManagedByUid['full-dissection'] = managedByUid;
+      this.loadedItems['full-dissection'] = items;
+      wrapper.visible = this.activeMode === 'full-dissection';
 
-      managed.push({
-        uid,
-        mesh: obj,
-        item: sceneItem,
-        contextKind: info.category === 'bone' || info.category === 'cartilage' ? 'bone' : 'muscle',
-        originalMaterials: clonedMats,
-        baseColors: clonedMats.map((cm) => cm.color.clone()),
-        baseEmissives: clonedMats.map((cm) => (cm.emissive ? cm.emissive.clone() : new THREE.Color(0x000000))),
-        baseOpacities: clonedMats.map((cm) => cm.opacity),
-        baseTransparents: clonedMats.map((cm) => cm.transparent),
-      });
+      if (this.activeMode === 'full-dissection') {
+        this.callbacks.onLoadingProgress?.('full-dissection', 100, '완료');
+      }
+    })().finally(() => {
+      this.inFlightFull = null;
     });
 
-    // If joints haven't been loaded yet, fetch manifest for joint anchors too
-    if (this.joints.length === 0) {
-      try {
-        const resp = await fetch(assetUrl('models/male_manifest.json'));
-        const manifest: RawManifest = await resp.json();
-        this.joints = enrichJoints(manifest.joints || []);
-        this.buildJointOverlays();
-      } catch {
-        // optional
-      }
-    }
-
-    this.scene.add(wrapper);
-    this.loadedGroups['full-dissection'] = wrapper;
-    this.loadedManaged['full-dissection'] = managed;
-    this.loadedItems['full-dissection'] = items;
-    wrapper.visible = this.activeMode === 'full-dissection';
-
-    this.callbacks.onLoadingProgress?.('full-dissection', 100, '완료');
-    this.callbacks.onModelLoaded?.('full-dissection', items, this.joints);
+    return this.inFlightFull;
   }
 
   private buildJointOverlays() {
+    disposeObjectTree(this.jointOverlayGroup);
     this.jointOverlayGroup.clear();
     this.jointMeshesById.clear();
 
@@ -1628,6 +2007,11 @@ export class AnatomyViewportEngine {
       }
     });
 
+    const agonistSet = kine ? new Set(kine.agonists) : null;
+    const synergistSet = kine ? new Set(kine.synergists) : null;
+    const antagonistSet = kine ? new Set(kine.antagonists) : null;
+    const kineAgonistMats: THREE.MeshStandardMaterial[] = [];
+
     for (const m of managed) {
       const item = m.item;
 
@@ -1654,9 +2038,9 @@ export class AnatomyViewportEngine {
 
       let kineRole: 'agonist' | 'synergist' | 'antagonist' | 'other' | null = null;
       if (kine && item && (item.category === 'muscle' || item.category === 'tendon')) {
-        if (kine.agonists.includes(item.infoId)) kineRole = 'agonist';
-        else if (kine.synergists.includes(item.infoId)) kineRole = 'synergist';
-        else if (kine.antagonists.includes(item.infoId)) kineRole = 'antagonist';
+        if (agonistSet!.has(item.infoId)) kineRole = 'agonist';
+        else if (synergistSet!.has(item.infoId)) kineRole = 'synergist';
+        else if (antagonistSet!.has(item.infoId)) kineRole = 'antagonist';
         else kineRole = 'other';
       }
 
@@ -1668,11 +2052,16 @@ export class AnatomyViewportEngine {
         item?.category !== 'bone' &&
         item?.category !== 'cartilage';
 
-      // 3. Apply material properties
-      m.originalMaterials.forEach((mat, idx) => {
+      // 3. Apply material properties (only bump mat.needsUpdate when shader defines actually change!)
+      const desiredSide = clippingActive || this.activeMode === 'full-dissection' ? THREE.DoubleSide : THREE.FrontSide;
+      for (let idx = 0; idx < m.originalMaterials.length; idx++) {
+        const mat = m.originalMaterials[idx];
+        const prevTransparent = mat.transparent;
+        const prevSide = mat.side;
+        const prevClipLen = mat.clippingPlanes ? mat.clippingPlanes.length : 0;
+
         mat.clippingPlanes = activePlanes;
-        // Keep full-dissection meshes DoubleSide to prevent hollow backface artifacts on close-up skull/oral cavity
-        mat.side = clippingActive || this.activeMode === 'full-dissection' ? THREE.DoubleSide : THREE.FrontSide;
+        mat.side = desiredSide;
         mat.color.copy(m.baseColors[idx]);
         if (mat.emissive) {
           mat.emissive.copy(m.baseEmissives[idx]);
@@ -1695,15 +2084,16 @@ export class AnatomyViewportEngine {
         }
 
         if (kineRole === 'agonist') {
-          mat.color.lerp(new THREE.Color('#ff2e54'), 0.65);
+          mat.color.lerp(COLOR_KINE_AGONIST, 0.65);
           if (mat.emissive) {
             mat.emissive.set('#ff1e42');
             mat.emissiveIntensity = 0.55;
+            kineAgonistMats.push(mat);
           }
           targetOpacity = 1.0;
           forceTransparent = false;
         } else if (kineRole === 'synergist') {
-          mat.color.lerp(new THREE.Color('#f59e0b'), 0.6);
+          mat.color.lerp(COLOR_KINE_SYNERGIST, 0.6);
           if (mat.emissive) {
             mat.emissive.set('#d97706');
             mat.emissiveIntensity = 0.32;
@@ -1711,7 +2101,7 @@ export class AnatomyViewportEngine {
           targetOpacity = 1.0;
           forceTransparent = false;
         } else if (kineRole === 'antagonist') {
-          mat.color.lerp(new THREE.Color('#38bdf8'), 0.65);
+          mat.color.lerp(COLOR_KINE_ANTAGONIST, 0.65);
           if (mat.emissive) {
             mat.emissive.set('#0284c7');
             mat.emissiveIntensity = 0.36;
@@ -1724,7 +2114,7 @@ export class AnatomyViewportEngine {
         }
 
         if (isQuizTarget) {
-          mat.color.lerp(new THREE.Color('#facc15'), 0.65);
+          mat.color.lerp(COLOR_QUIZ_TARGET, 0.65);
           if (mat.emissive) {
             mat.emissive.set('#eab308');
             mat.emissiveIntensity = 0.65;
@@ -1735,7 +2125,7 @@ export class AnatomyViewportEngine {
 
         if (isQuizFeedback) {
           const ok = st.quizFeedback!.correct;
-          mat.color.lerp(new THREE.Color(ok ? '#10b981' : '#ef4444'), 0.7);
+          mat.color.lerp(ok ? COLOR_QUIZ_OK : COLOR_QUIZ_FAIL, 0.7);
           if (mat.emissive) {
             mat.emissive.set(ok ? '#059669' : '#dc2626');
             mat.emissiveIntensity = 0.7;
@@ -1745,7 +2135,7 @@ export class AnatomyViewportEngine {
         }
 
         if (isSelected && !isQuizTarget) {
-          mat.color.lerp(new THREE.Color('#fb7185'), 0.45);
+          mat.color.lerp(COLOR_SELECTED, 0.45);
           if (mat.emissive) {
             mat.emissive.set('#e11d48');
             mat.emissiveIntensity = 0.48;
@@ -1761,10 +2151,13 @@ export class AnatomyViewportEngine {
 
         mat.opacity = targetOpacity;
         mat.transparent = forceTransparent;
-        mat.depthWrite = !forceTransparent || targetOpacity > 0.85;
-        mat.needsUpdate = true;
-      });
+        mat.depthWrite = !forceTransparent;
+        if (prevTransparent !== forceTransparent || prevSide !== desiredSide || prevClipLen !== activePlanes.length) {
+          mat.needsUpdate = true;
+        }
+      }
     }
+    this.cachedKineAgonistMats = kineAgonistMats;
   }
 
   /**
@@ -1772,6 +2165,7 @@ export class AnatomyViewportEngine {
    * projected onto the anatomical pullAxis (mirrored automatically for right side).
    */
   private rebuildForceVector() {
+    disposeObjectTree(this.forceVectorGroup);
     this.forceVectorGroup.clear();
     this.forcePulseRings = [];
 
@@ -1883,10 +2277,12 @@ export class AnatomyViewportEngine {
   public setProjection(ortho: boolean) {
     if (this.isOrtho === ortho) return;
     this.isOrtho = ortho;
+    this.cameraTween = null;
 
     const prevCam = this.activeCamera;
     const target = this.controls.target.clone();
-    const dist = prevCam.position.distanceTo(target);
+    const dist = Math.max(prevCam.position.distanceTo(target), 0.1);
+    const dir = prevCam.position.clone().sub(target).normalize();
 
     if (ortho) {
       const aspect = this.container.clientWidth / Math.max(this.container.clientHeight, 1);
@@ -1896,12 +2292,18 @@ export class AnatomyViewportEngine {
       this.orthoCamera.top = halfH;
       this.orthoCamera.bottom = -halfH;
       this.orthoCamera.zoom = 1;
-      this.orthoCamera.position.copy(prevCam.position);
+      this.orthoCamera.position.copy(target).addScaledVector(dir, Math.max(dist, 4.0));
       this.orthoCamera.quaternion.copy(prevCam.quaternion);
       this.orthoCamera.updateProjectionMatrix();
       this.activeCamera = this.orthoCamera;
     } else {
-      this.perspCamera.position.copy(prevCam.position);
+      const equivHalfH = this.orthoCamera.top / Math.max(this.orthoCamera.zoom, 0.1);
+      const equivDist = THREE.MathUtils.clamp(
+        equivHalfH / Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5)),
+        this.controls.minDistance,
+        this.controls.maxDistance
+      );
+      this.perspCamera.position.copy(target).addScaledVector(dir, equivDist);
       this.perspCamera.quaternion.copy(prevCam.quaternion);
       this.perspCamera.updateProjectionMatrix();
       this.activeCamera = this.perspCamera;
@@ -1925,18 +2327,34 @@ export class AnatomyViewportEngine {
       top: new THREE.Vector3(0, 4.3 * s, 0.35),
       iso: new THREE.Vector3(2.55 * s, 1.55 * s, 3.25 * s),
     };
-    this.startCameraTween(map[preset], target, 580);
+    const endPos = map[preset];
+    if (this.isOrtho) {
+      const refDist = endPos.distanceTo(target);
+      const targetHalfH = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5)) * refDist;
+      const targetZoom = THREE.MathUtils.clamp(this.orthoCamera.top / Math.max(targetHalfH, 0.1), 0.4, 12.0);
+      this.startCameraTween(endPos, target, 580, targetZoom);
+    } else {
+      this.startCameraTween(endPos, target, 580);
+    }
   }
 
   public flyToPosition(pos: [number, number, number], target: [number, number, number]) {
-    this.startCameraTween(new THREE.Vector3(...pos), new THREE.Vector3(...target), 650);
+    const p = new THREE.Vector3(...pos);
+    const t = new THREE.Vector3(...target);
+    if (this.isOrtho) {
+      const refDist = p.distanceTo(t);
+      const dir = p.clone().sub(t).normalize();
+      const targetHalfH = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5)) * refDist;
+      const targetZoom = THREE.MathUtils.clamp(this.orthoCamera.top / Math.max(targetHalfH, 0.1), 0.4, 12.0);
+      this.startCameraTween(t.clone().addScaledVector(dir, Math.max(refDist, 3.6)), t, 650, targetZoom);
+    } else {
+      this.startCameraTween(p, t, 650);
+    }
   }
 
   public focusItem(uid: string) {
-    const managed = this.loadedManaged[this.activeMode];
-    if (!managed) return;
-    const matched = managed.filter((m) => m.uid === uid);
-    if (matched.length === 0) return;
+    const matched = this.loadedManagedByUid[this.activeMode]?.get(uid);
+    if (!matched || matched.length === 0) return;
 
     const box = new THREE.Box3();
     for (const m of matched) {
@@ -1956,16 +2374,25 @@ export class AnatomyViewportEngine {
     }
 
     const endTarget = found.item?.focusTarget ? new THREE.Vector3(...found.item.focusTarget) : center;
-    const endPos = endTarget.clone().addScaledVector(dir, dist);
-    this.startCameraTween(endPos, endTarget, 620);
+    if (this.isOrtho) {
+      const safeDist = Math.max(dist, 3.4);
+      const targetHalfH = Math.tan(THREE.MathUtils.degToRad(this.perspCamera.fov * 0.5)) * dist;
+      const targetZoom = THREE.MathUtils.clamp(this.orthoCamera.top / Math.max(targetHalfH, 0.08), 0.4, 12.0);
+      this.startCameraTween(endTarget.clone().addScaledVector(dir, safeDist), endTarget, 620, targetZoom);
+    } else {
+      const endPos = endTarget.clone().addScaledVector(dir, dist);
+      this.startCameraTween(endPos, endTarget, 620);
+    }
   }
 
-  private startCameraTween(endPos: THREE.Vector3, endTarget: THREE.Vector3, duration = 600) {
+  private startCameraTween(endPos: THREE.Vector3, endTarget: THREE.Vector3, duration = 600, endZoom?: number) {
     this.cameraTween = {
       startPos: this.activeCamera.position.clone(),
       endPos,
       startTarget: this.controls.target.clone(),
       endTarget,
+      startZoom: this.isOrtho ? this.orthoCamera.zoom : undefined,
+      endZoom: this.isOrtho ? endZoom : undefined,
       startTime: performance.now(),
       duration,
     };
@@ -1975,18 +2402,26 @@ export class AnatomyViewportEngine {
     const managed = this.loadedManaged[this.activeMode];
     if (!managed) return null;
 
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
+    if (rect.width <= 0 || rect.height <= 0) return null;
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointer, this.activeCamera);
-    (this.raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
+    // Disable firstHitOnly while a clipping plane is active so visible cut-interior geometry stays pickable!
+    (this.raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = this.visualState.clipMode === 'none';
 
     const meshes: THREE.Object3D[] = [];
-    for (const m of managed) {
-      if (m.item && m.mesh.visible) meshes.push(m.mesh);
+    for (let i = 0; i < managed.length; i++) {
+      const m = managed[i];
+      if (!m.mesh.visible) continue;
+      // Include visible opaque non-interactive context meshes (head/sternum/bones) as occluders so clicks don't pierce through them
+      if (m.item || !m.originalMaterials[0]?.transparent) {
+        meshes.push(m.mesh);
+      }
     }
 
+    const byUid = this.loadedManagedByUid[this.activeMode];
     const hits = this.raycaster.intersectObjects(meshes, false);
     for (const hit of hits) {
       // Respect active clipping plane so clipped-off geometry isn't picked
@@ -1994,21 +2429,34 @@ export class AnatomyViewportEngine {
         continue;
       }
       const uid = hit.object.userData.uid as string | undefined;
-      if (!uid) continue;
-      const found = managed.find((m) => m.uid === uid);
+      if (!uid) return null; // closest unclipped hit is an opaque context occluder
+      const found = byUid?.get(uid)?.[0];
       if (found?.item) return found.item;
     }
     return null;
   }
 
   private handlePointerMove = (e: PointerEvent) => {
+    if (e.buttons !== 0 || this.isGizmoDragging) return;
+    if (this.activeMode === 'articulation' && this.transformControls.axis !== null) return;
+    if (this.activeMode === 'pose-studio') return;
+    this.pendingHoverPointer = { x: e.clientX, y: e.clientY };
+  };
+
+  private processPendingHover() {
+    const ptr = this.pendingHoverPointer;
+    if (!ptr) return;
+    this.pendingHoverPointer = null;
+
     if (this.activeMode === 'articulation') {
-      if (this.isGizmoDragging) return;
-      const bId = this.raycastArticulationBone(e.clientX, e.clientY);
+      if (this.isGizmoDragging || this.transformControls.axis !== null) return;
+      const bId = this.raycastArticulationBone(ptr.x, ptr.y);
       this.renderer.domElement.style.cursor = bId ? 'pointer' : 'grab';
       return;
     }
-    const item = this.raycastInteractive(e.clientX, e.clientY);
+    if (this.activeMode === 'pose-studio') return;
+
+    const item = this.raycastInteractive(ptr.x, ptr.y);
     const nextUid = item ? item.uid : null;
     this.renderer.domElement.style.cursor = item ? 'pointer' : 'grab';
 
@@ -2016,8 +2464,8 @@ export class AnatomyViewportEngine {
       this.hoveredUid = nextUid;
       this.applyVisualState();
     }
-    this.callbacks.onHoverChange?.(item, item ? { x: e.clientX, y: e.clientY } : null);
-  };
+    this.callbacks.onHoverChange?.(item, item ? ptr : null);
+  }
 
   private handlePointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || this.isGizmoDragging) return;
@@ -2041,12 +2489,14 @@ export class AnatomyViewportEngine {
         }
         return;
       }
+      if (this.activeMode === 'pose-studio') return;
       const item = this.raycastInteractive(e.clientX, e.clientY);
       this.callbacks.onSelectItem?.(item);
     }
   };
 
   private handlePointerLeave = () => {
+    this.pendingHoverPointer = null;
     if (this.hoveredUid !== null) {
       this.hoveredUid = null;
       this.applyVisualState();
@@ -2068,6 +2518,11 @@ export class AnatomyViewportEngine {
     this.orthoCamera.updateProjectionMatrix();
 
     this.renderer.setSize(width, height);
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
+    // Synchronously redraw after resize so WebGL backbuffer never flashes blank!
+    if (!this.disposed) {
+      this.renderer.render(this.scene, this.activeCamera);
+    }
   }
 
   private animate = () => {
@@ -2077,6 +2532,9 @@ export class AnatomyViewportEngine {
     const elapsed = this.clock.getElapsedTime();
     const dt = Math.min(elapsed - this.lastClockTime, 0.08);
     this.lastClockTime = elapsed;
+
+    // Coalesced per-frame hover raycasting (max 1 raycast per animation frame)
+    this.processPendingHover();
 
     // Update Pose Studio AnimationMixer when playing
     if (this.activeMode === 'pose-studio' && this.posePlaying && this.activeAction) {
@@ -2118,18 +2576,23 @@ export class AnatomyViewportEngine {
       this.evaluateArticulationMotionFrame(shouldSyncUi, stoppedAtEnd);
     }
 
-    // Smooth camera tween
+    // Smooth camera tween (including Orthographic zoom transitions)
     if (this.cameraTween) {
       const t = Math.min((performance.now() - this.cameraTween.startTime) / this.cameraTween.duration, 1);
       const ease = 1 - Math.pow(1 - t, 3);
       this.activeCamera.position.lerpVectors(this.cameraTween.startPos, this.cameraTween.endPos, ease);
       this.controls.target.lerpVectors(this.cameraTween.startTarget, this.cameraTween.endTarget, ease);
+      if (this.isOrtho && this.cameraTween.startZoom !== undefined && this.cameraTween.endZoom !== undefined) {
+        this.orthoCamera.zoom = THREE.MathUtils.lerp(this.cameraTween.startZoom, this.cameraTween.endZoom, ease);
+        this.orthoCamera.updateProjectionMatrix();
+      }
       if (t >= 1) this.cameraTween = null;
     }
 
     // Animate contraction pulse rings along Origin <-> Insertion vector
-    if (this.forcePulseRings.length > 0) {
-      for (const p of this.forcePulseRings) {
+    if (this.forceVectorGroup.visible && this.forcePulseRings.length > 0) {
+      for (let i = 0; i < this.forcePulseRings.length; i++) {
+        const p = this.forcePulseRings[i];
         const prog = (elapsed * 0.55 + p.phase) % 1;
         p.mesh.position.lerpVectors(p.start, p.end, prog);
         const fade = Math.sin(prog * Math.PI);
@@ -2138,28 +2601,26 @@ export class AnatomyViewportEngine {
       }
     }
 
-    // Subtle contraction pulse on Agonist muscles when Kinesiology mode is active
-    const kine = this.visualState.activeKinesiology;
-    if (kine) {
+    // Subtle contraction pulse on cached Agonist materials when Kinesiology mode is active
+    if (
+      (this.activeMode === 'pbr-muscles' || this.activeMode === 'full-dissection') &&
+      this.visualState.activeKinesiology &&
+      this.cachedKineAgonistMats.length > 0
+    ) {
       const pulse = 0.42 + 0.32 * (0.5 + 0.5 * Math.sin(elapsed * 4.2));
-      const managed = this.loadedManaged[this.activeMode];
-      if (managed) {
-        for (const m of managed) {
-          if (m.item && m.mesh.visible && kine.agonists.includes(m.item.infoId)) {
-            for (const mat of m.originalMaterials) {
-              if (mat.emissive) mat.emissiveIntensity = pulse;
-            }
-          }
-        }
+      for (let i = 0; i < this.cachedKineAgonistMats.length; i++) {
+        this.cachedKineAgonistMats[i].emissiveIntensity = pulse;
       }
     }
 
-    // Gentle rotation of active joint rings
-    this.jointMeshesById.forEach((grp) => {
-      if (grp.visible) {
-        grp.rotation.y = Math.sin(elapsed * 1.4) * 0.25;
-      }
-    });
+    // Gentle rotation of active joint rings (only when jointOverlayGroup is visible)
+    if (this.jointOverlayGroup.visible) {
+      this.jointMeshesById.forEach((grp) => {
+        if (grp.visible) {
+          grp.rotation.y = Math.sin(elapsed * 1.4) * 0.25;
+        }
+      });
+    }
 
     this.controls.update();
     this.renderer.render(this.scene, this.activeCamera);
@@ -2173,9 +2634,29 @@ export class AnatomyViewportEngine {
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
-    this.transformControls.detach();
+    this.detachGizmoSafely();
     this.transformControls.dispose();
     this.controls.dispose();
+
+    // Stop and uncache AnimationMixers
+    (['male', 'female'] as MannequinGender[]).forEach((g) => {
+      const mixer = this.mannequinMixers[g];
+      if (mixer) {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(mixer.getRoot());
+      }
+    });
+
+    // Dispose all geometries, BVH bounds trees, materials, textures, and skeleton DataTextures
+    const sharedMannequinMats = new Set<THREE.Material>(
+      Object.values(this.mannequinShaderMats).filter((m): m is THREE.Material => Boolean(m))
+    );
+    disposeObjectTree(this.scene, sharedMannequinMats);
+    sharedMannequinMats.forEach((m) => m.dispose());
+    this.articulationRig?.skeleton.dispose();
+    this.poseClipCache.clear();
+    this.cachedKineAgonistMats = [];
+
     this.dracoLoader.dispose();
     this.toonGradientTex.dispose();
     this.envRT.dispose();

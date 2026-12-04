@@ -61,6 +61,10 @@ input[type='range'].anato-slider {
   outline: none;
 }
 
+input[type='range'].anato-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.55);
+}
+
 input[type='range'].anato-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -71,4 +75,28 @@ input[type='range'].anato-slider::-webkit-slider-thumb {
   border: 2px solid #fff1f2;
   cursor: pointer;
   box-shadow: 0 0 8px rgba(244, 63, 94, 0.5);
+}
+
+input[type='range'].anato-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+input[type='range'].anato-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f43f5e;
+  border: 2px solid #fff1f2;
+  cursor: pointer;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.5);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.75);
+  outline-offset: 1px;
 }

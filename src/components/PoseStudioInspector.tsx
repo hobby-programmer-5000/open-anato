@@ -56,7 +56,7 @@ const LIGHTING_PRESET_VALUES: StudioLighting[] = [
   { azimuth: 10, elevation: -22, contrast: 0.78 },
 ];
 
-export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
+export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = React.memo(({
   lang,
   activePose,
   gender,
@@ -91,7 +91,7 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
     tweaks.armsRaise !== 0;
 
   return (
-    <aside className="glass-panel w-[324px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-10.25rem)] rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+    <aside className="glass-panel w-[324px] max-w-[calc(100vw-2rem)] max-h-full rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Header */}
       <div className="px-4 pt-3.5 pb-3 border-b border-slate-700/50 bg-gradient-to-br from-violet-950/35 via-slate-900/50 to-transparent">
         <div className="flex items-center justify-between gap-2">
@@ -202,31 +202,33 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
           </div>
           <div className="space-y-1.5 text-[10px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 w-16 truncate">{t.lightAzimuth}</span>
+              <span className="text-slate-400 w-16 truncate" title={t.lightAzimuth}>{t.lightAzimuth}</span>
               <input
                 type="range"
                 min={0}
                 max={360}
                 value={lighting.azimuth}
                 onChange={(e) => onLightingChange({ ...lighting, azimuth: Number(e.target.value) })}
+                aria-label={t.lightAzimuth}
                 className="anato-slider flex-1"
               />
               <span className="font-mono-code text-slate-300 w-8 text-right">{lighting.azimuth}°</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 w-16 truncate">{t.lightElevation}</span>
+              <span className="text-slate-400 w-16 truncate" title={t.lightElevation}>{t.lightElevation}</span>
               <input
                 type="range"
                 min={-25}
                 max={85}
                 value={lighting.elevation}
                 onChange={(e) => onLightingChange({ ...lighting, elevation: Number(e.target.value) })}
+                aria-label={t.lightElevation}
                 className="anato-slider flex-1"
               />
               <span className="font-mono-code text-slate-300 w-8 text-right">{lighting.elevation}°</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 w-16 truncate">{t.lightContrast}</span>
+              <span className="text-slate-400 w-16 truncate" title={t.lightContrast}>{t.lightContrast}</span>
               <input
                 type="range"
                 min={0}
@@ -234,6 +236,7 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
                 step={0.05}
                 value={lighting.contrast}
                 onChange={(e) => onLightingChange({ ...lighting, contrast: Number(e.target.value) })}
+                aria-label={t.lightContrast}
                 className="anato-slider flex-1"
               />
               <span className="font-mono-code text-slate-300 w-8 text-right">{Math.round(lighting.contrast * 100)}%</span>
@@ -298,6 +301,7 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
               <button
                 key={k}
                 onClick={() => onGuideOverlayChange(k)}
+                title={t.guideLabels[k]}
                 className={`py-1 rounded-lg text-[10px] font-medium border transition truncate px-1 ${
                   guideOverlay === k
                     ? 'bg-sky-500/25 text-sky-100 border-sky-500/50'
@@ -336,13 +340,14 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
               ] as [keyof PoseTweaks, string, number, number][]
             ).map(([k, lbl, min, max]) => (
               <div key={k} className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 w-20 truncate">{lbl}</span>
+                <span className="text-slate-400 w-20 truncate" title={lbl}>{lbl}</span>
                 <input
                   type="range"
                   min={min}
                   max={max}
                   value={tweaks[k]}
                   onChange={(e) => onTweaksChange({ ...tweaks, [k]: Number(e.target.value) })}
+                  aria-label={lbl}
                   className="anato-slider flex-1"
                 />
                 <span className="font-mono-code text-slate-300 w-8 text-right">{tweaks[k]}°</span>
@@ -353,4 +358,4 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = ({
       </div>
     </aside>
   );
-};
+});

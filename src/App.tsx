@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Film, Keyboard, Loader2, Pause, Play, ShieldCheck, SkipForward, Timer, X } from 'lucide-react';
+import { AlertTriangle, Film, Keyboard, Loader2, Pause, Play, RotateCcw, ShieldCheck, SkipForward, Timer, X } from 'lucide-react';
 import { AnatomyViewportEngine } from './engine/AnatomyViewportEngine';
 import {
   AnatomicalDofMap,
@@ -9,7 +9,6 @@ import {
   CameraPresetKey,
   CustomArticulationPose,
   GuideOverlayType,
-  JointAnchor,
   KinesiologyPreset,
   LeftTabKey,
   MannequinGender,
@@ -29,6 +28,7 @@ import {
   BuiltInArticulationPreset,
   createNeutralDofMap,
   DOF_BY_ID,
+  MUSCLE_ACTUATORS,
   MuscleActuatorDef,
   normalizeLoadedDofs,
 } from './data/articulationDb';
@@ -47,7 +47,12 @@ import {
 } from './components/ViewportControls';
 import { PoseStudioSidebar } from './components/PoseStudioSidebar';
 import { PoseStudioInspector } from './components/PoseStudioInspector';
-import { ArticulationSidebar, MuscleActuatorSide } from './components/ArticulationSidebar';
+import {
+  ArticulationLeftTab,
+  ArticulationSidebar,
+  MuscleActuatorSide,
+  MuscleContractionState,
+} from './components/ArticulationSidebar';
 import { ArticulationInspector } from './components/ArticulationInspector';
 import { LANG_STORAGE_KEY, Lang, loadInitialLang } from './i18n/types';
 import { UI_STRINGS } from './i18n/uiStrings';
@@ -71,12 +76,117 @@ const DEFAULT_ARTICULATION_OPTS: ArticulationOptions = {
   gizmoMode: 'rotate',
 };
 
+function sanitizeCustomPoses(raw: unknown): CustomArticulationPose[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomArticulationPose[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.name !== 'string' || !obj.name.trim()) continue;
+    if (!obj.dofs || typeof obj.dofs !== 'object') continue;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `pose-${Date.now()}-${i}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const createdAt =
+      typeof obj.createdAt === 'string' && obj.createdAt.trim()
+        ? obj.createdAt.trim()
+        : new Date().toISOString();
+    out.push({
+      id,
+      name: obj.name.trim(),
+      dofs: normalizeLoadedDofs(obj.dofs as Record<string, number>),
+      createdAt,
+    });
+  }
+  return out;
+}
+
+function sanitizeStudyNotes(raw: unknown): StudyNote[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StudyNote[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `note-${Date.now()}-${i}`;
+    if (seen.has(id)) continue;
+    const structureName = typeof obj.structureName === 'string' && obj.structureName.trim() ? obj.structureName.trim() : '';
+    const content = typeof obj.content === 'string' ? obj.content : '';
+    if (!structureName && !content.trim()) continue;
+    seen.add(id);
+    const rawDate = typeof obj.updatedAt === 'string' ? obj.updatedAt : '';
+    const updatedAt = rawDate && !Number.isNaN(Date.parse(rawDate)) ? rawDate : new Date().toISOString();
+    out.push({
+      id,
+      structureId: typeof obj.structureId === 'string' && obj.structureId.trim() ? obj.structureId.trim() : 'general',
+      structureName: structureName || 'Note',
+      folder: typeof obj.folder === 'string' && obj.folder.trim() ? obj.folder.trim() : 'General',
+      content,
+      bookmarked: Boolean(obj.bookmarked),
+      updatedAt,
+    });
+  }
+  return out;
+}
+
+function computeDofsFromMuscles(
+  baseDofs: AnatomicalDofMap,
+  contractions: MuscleContractionState,
+  romClamp: boolean
+): AnatomicalDofMap {
+  const next: AnatomicalDofMap = { ...baseDofs };
+  const deltaAccum: Record<string, number> = {};
+
+  for (const act of MUSCLE_ACTUATORS) {
+    const entry = contractions[act.id];
+    if (!entry) continue;
+    const lRatio = Math.max(0, Math.min(100, entry.left)) / 100;
+    const rRatio = Math.max(0, Math.min(100, entry.right)) / 100;
+    if (lRatio < 1e-5 && rRatio < 1e-5) continue;
+
+    for (const eff of act.effects) {
+      if (eff.dofTemplate.includes('{side}')) {
+        if (lRatio > 1e-5) {
+          const k = eff.dofTemplate.replace('{side}', 'l');
+          deltaAccum[k] = (deltaAccum[k] ?? 0) + lRatio * eff.deltaDeg;
+        }
+        if (rRatio > 1e-5) {
+          const k = eff.dofTemplate.replace('{side}', 'r');
+          deltaAccum[k] = (deltaAccum[k] ?? 0) + rRatio * eff.deltaDeg;
+        }
+      } else if (eff.sideSign) {
+        const net = (lRatio - rRatio) * eff.deltaDeg * eff.sideSign;
+        if (Math.abs(net) > 1e-5) {
+          deltaAccum[eff.dofTemplate] = (deltaAccum[eff.dofTemplate] ?? 0) + net;
+        }
+      } else {
+        const ratio = act.bilateral ? (lRatio + rRatio) * 0.5 : Math.max(lRatio, rRatio);
+        if (ratio > 1e-5) {
+          deltaAccum[eff.dofTemplate] = (deltaAccum[eff.dofTemplate] ?? 0) + ratio * eff.deltaDeg;
+        }
+      }
+    }
+  }
+
+  for (const [dofId, delta] of Object.entries(deltaAccum)) {
+    const def = DOF_BY_ID[dofId];
+    if (!def) continue;
+    const baseVal = next[dofId] ?? def.defaultVal;
+    const raw = baseVal + delta;
+    next[dofId] = romClamp ? Math.max(def.min, Math.min(def.max, raw)) : raw;
+  }
+
+  return next;
+}
+
 function loadSavedCustomPoses(): CustomArticulationPose[] {
   try {
     const raw = localStorage.getItem(CUSTOM_POSES_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return sanitizeCustomPoses(JSON.parse(raw));
   } catch {
     return [];
   }
@@ -110,8 +220,7 @@ function loadSavedNotes(): StudyNote[] {
   try {
     const raw = localStorage.getItem(NOTES_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return sanitizeStudyNotes(JSON.parse(raw));
   } catch {
     return [];
   }
@@ -127,6 +236,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title = UI_STRINGS[lang].docTitle;
     try {
       localStorage.setItem(LANG_STORAGE_KEY, lang);
     } catch {
@@ -136,17 +246,23 @@ export function App() {
 
   // Atlas & Scene State
   const [atlasMode, setAtlasMode] = useState<AtlasMode>('pbr-muscles');
+  const atlasModeRef = useRef<AtlasMode>('pbr-muscles');
+  atlasModeRef.current = atlasMode;
+
   const [loading, setLoading] = useState<{ active: boolean; progress: number; status: string }>({
     active: true,
     progress: 0,
     status: '',
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [items, setItems] = useState<SceneItem[]>([]);
-  const [, setJoints] = useState<JointAnchor[]>([]);
 
-  // Selection & Hover (Anatomy modes)
+  // Selection & Hover (Anatomy modes — pointer coordinates isolated in ref to avoid 60Hz App re-renders)
   const [selectedItem, setSelectedItem] = useState<SceneItem | null>(null);
-  const [hoverInfo, setHoverInfo] = useState<{ item: SceneItem; pos: { x: number; y: number } } | null>(null);
+  const [hoveredItem, setHoveredItem] = useState<SceneItem | null>(null);
+  const hoveredItemUidRef = useRef<string | null>(null);
+  const hoverPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const hoverTooltipRef = useRef<HTMLDivElement | null>(null);
 
   // Layers & Visual Controls (Anatomy modes)
   const [hiddenOrder, setHiddenOrder] = useState<string[]>([]);
@@ -210,9 +326,16 @@ export function App() {
 
   // ===================== ANATOMICAL ARTICULATION LAB STATE =====================
   const [articulationDofs, setArticulationDofs] = useState<AnatomicalDofMap>(() => createNeutralDofMap());
+  const articulationDofsRef = useRef<AnatomicalDofMap>(articulationDofs);
+  articulationDofsRef.current = articulationDofs;
+  const muscleBaseDofsRef = useRef<AnatomicalDofMap | null>(null);
+
   const [articulationOpts, setArticulationOpts] = useState<ArticulationOptions>(DEFAULT_ARTICULATION_OPTS);
   const [articulationSelectedBone, setArticulationSelectedBone] = useState<ArticulationBoneId | null>('shoulder_l');
-  const [muscleContractions, setMuscleContractions] = useState<Record<string, number>>({});
+  const [muscleContractions, setMuscleContractions] = useState<MuscleContractionState>({});
+  const muscleContractionsRef = useRef<MuscleContractionState>(muscleContractions);
+  muscleContractionsRef.current = muscleContractions;
+
   const [muscleSide, setMuscleSide] = useState<MuscleActuatorSide>('both');
   const [hoveredMuscleId, setHoveredMuscleId] = useState<string | null>(null);
   const [pinnedMuscleId, setPinnedMuscleId] = useState<string | null>(null);
@@ -223,14 +346,65 @@ export function App() {
   );
   const [importedMotions, setImportedMotions] = useState<OpenAnatoMotionClip[]>(() => loadSavedMotions());
   const [activeMotionClip, setActiveMotionClip] = useState<OpenAnatoMotionClip | null>(null);
+  const activeMotionClipRef = useRef<OpenAnatoMotionClip | null>(null);
+  activeMotionClipRef.current = activeMotionClip;
+
+  const [motionAttachSeq, setMotionAttachSeq] = useState(0);
   const [motionPlaying, setMotionPlaying] = useState(false);
+  const motionPlayingRef = useRef(false);
+  motionPlayingRef.current = motionPlaying;
+
   const [motionTime, setMotionTime] = useState(0);
+  const motionTimeRef = useRef(0);
+  motionTimeRef.current = motionTime;
+
   const [motionSpeed, setMotionSpeed] = useState(1.0);
   const [motionLoop, setMotionLoop] = useState(true);
+  const motionLoopRef = useRef(true);
+  motionLoopRef.current = motionLoop;
+
   const [motionMirrored, setMotionMirrored] = useState(false);
+  const motionMirroredRef = useRef(false);
+  motionMirroredRef.current = motionMirrored;
+
   const [motionImportNotice, setMotionImportNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [articulationTabSignal, setArticulationTabSignal] = useState<{ tab: ArticulationLeftTab; seq: number } | null>(null);
   const [isDraggingMotionFile, setIsDraggingMotionFile] = useState(false);
+  const dragDepthRef = useRef(0);
   const [articulationReadyTick, setArticulationReadyTick] = useState(0);
+
+  // Refs for hot-path callbacks & keyboard handler stability
+  const poseNormTimeRef = useRef(poseNormTime);
+  poseNormTimeRef.current = poseNormTime;
+  const posePlayingRef = useRef(posePlaying);
+  posePlayingRef.current = posePlaying;
+  const poseMirroredRef = useRef(poseMirrored);
+  poseMirroredRef.current = poseMirrored;
+  const showPoseSkeletonRef = useRef(showPoseSkeleton);
+  showPoseSkeletonRef.current = showPoseSkeleton;
+  const isOrthoRef = useRef(isOrtho);
+  isOrthoRef.current = isOrtho;
+
+  // Auto-dismiss motion/import notification toast after 4.5s
+  useEffect(() => {
+    if (!motionImportNotice) return;
+    const timer = window.setTimeout(() => setMotionImportNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [motionImportNotice]);
+
+  // Clear stuck drag overlay if window loses focus or drag ends outside viewport
+  useEffect(() => {
+    const clearDrag = () => {
+      dragDepthRef.current = 0;
+      setIsDraggingMotionFile(false);
+    };
+    window.addEventListener('blur', clearDrag);
+    window.addEventListener('dragend', clearDrag);
+    return () => {
+      window.removeEventListener('blur', clearDrag);
+      window.removeEventListener('dragend', clearDrag);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -255,12 +429,14 @@ export function App() {
   const highlightedArticulationMuscles = useMemo(() => {
     const list: string[] = [];
     for (const [id, val] of Object.entries(muscleContractions)) {
-      if (val > 0) list.push(id);
+      if (val.left > 0 || val.right > 0) list.push(id);
     }
     if (hoveredMuscleId && !list.includes(hoveredMuscleId)) list.push(hoveredMuscleId);
     if (pinnedMuscleId && !list.includes(pinnedMuscleId)) list.push(pinnedMuscleId);
     return list;
   }, [muscleContractions, hoveredMuscleId, pinnedMuscleId]);
+  const highlightedArticulationMusclesRef = useRef<string[]>(highlightedArticulationMuscles);
+  highlightedArticulationMusclesRef.current = highlightedArticulationMuscles;
 
   useEffect(() => {
     try {
@@ -347,33 +523,60 @@ export function App() {
     if (!viewportRef.current) return;
 
     const engine = new AnatomyViewportEngine(viewportRef.current, {
-      onLoadingProgress: (_mode, progress, status) => {
+      onLoadingProgress: (mode, progress, status) => {
+        if (mode !== atlasModeRef.current) return;
+        setLoadError(null);
         setLoading({ active: progress < 100, progress, status });
       },
-      onModelLoaded: (mode, loadedItems, loadedJoints) => {
+      onModelLoaded: (mode, loadedItems) => {
+        if (mode !== atlasModeRef.current) return;
+        setLoadError(null);
         setItems(loadedItems);
-        setJoints(loadedJoints);
         setLoading({ active: false, progress: 100, status: '' });
         if (mode === 'articulation') {
           setArticulationReadyTick((n) => n + 1);
         }
       },
+      onLoadError: (mode, message) => {
+        if (mode !== atlasModeRef.current) return;
+        setLoading({ active: false, progress: 0, status: '' });
+        setLoadError(message);
+      },
       onHoverChange: (item, pos) => {
-        if (item && pos) setHoverInfo({ item, pos });
-        else setHoverInfo(null);
+        if (item && pos) {
+          hoverPosRef.current = pos;
+          if (hoverTooltipRef.current) {
+            const x = Math.max(12, Math.min(pos.x + 16, window.innerWidth - 285));
+            const y = Math.max(12, pos.y - 44);
+            hoverTooltipRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          }
+          if (hoveredItemUidRef.current !== item.uid) {
+            hoveredItemUidRef.current = item.uid;
+            setHoveredItem(item);
+          }
+        } else if (hoveredItemUidRef.current !== null) {
+          hoveredItemUidRef.current = null;
+          setHoveredItem(null);
+        }
       },
       onSelectItem: handleEngineSelect,
       onPoseTimeUpdate: (norm, dur) => {
+        if (atlasModeRef.current !== 'pose-studio') return;
         setPoseNormTime(norm);
         setPoseDuration(dur);
       },
       onPoseLoaded: (_id, dur) => {
+        if (atlasModeRef.current !== 'pose-studio') return;
         setPoseDuration(dur);
       },
       onArticulationBoneSelected: (boneId) => {
         setArticulationSelectedBone(boneId);
       },
       onArticulationDofsDragged: (partial) => {
+        muscleBaseDofsRef.current = null;
+        if (Object.keys(muscleContractionsRef.current).length > 0) {
+          setMuscleContractions({});
+        }
         setActiveArticulationPresetId(null);
         setArticulationDofs((prev) => {
           const next = { ...prev };
@@ -405,13 +608,21 @@ export function App() {
 
   // Switch Atlas Mode
   const handleAtlasModeChange = useCallback((mode: AtlasMode) => {
+    atlasModeRef.current = mode;
     setAtlasMode(mode);
+    setLoadError(null);
     setSelectedItem(null);
     setIsolatedUid(null);
     setHiddenOrder([]);
-    setHoverInfo(null);
+    hoveredItemUidRef.current = null;
+    setHoveredItem(null);
     setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
     setQuizFeedback(null);
+    if (mode !== 'articulation' && motionPlayingRef.current) {
+      motionPlayingRef.current = false;
+      engineRef.current?.pauseArticulationMotionSilently();
+      setMotionPlaying(false);
+    }
     if (mode !== 'pose-studio') {
       setCroquis((prev) => ({ ...prev, active: false }));
       setGrayscaleStudy(false);
@@ -465,14 +676,14 @@ export function App() {
     quizFeedback,
   ]);
 
-  // Sync Anatomical Articulation Lab state to Three.js engine
+  // Sync Anatomical Articulation Lab kinematics/options state to Three.js engine
   useEffect(() => {
     if (atlasMode !== 'articulation') return;
     engineRef.current?.setArticulationState(
       articulationDofs,
       articulationOpts,
       articulationSelectedBone,
-      highlightedArticulationMuscles
+      highlightedArticulationMusclesRef.current
     );
   }, [
     atlasMode,
@@ -480,34 +691,43 @@ export function App() {
     articulationDofs,
     articulationOpts,
     articulationSelectedBone,
-    highlightedArticulationMuscles,
   ]);
 
-  // Sync active motion clip whenever articulation rig finishes initializing
+  // Sync highlighted muscles separately so muscle hover never re-runs 64-bone FK or telemetry
+  useEffect(() => {
+    if (atlasMode !== 'articulation') return;
+    engineRef.current?.setArticulationHighlightedMuscles(highlightedArticulationMuscles);
+  }, [atlasMode, articulationReadyTick, highlightedArticulationMuscles]);
+
+  // Sync active motion clip whenever articulation rig finishes initializing or a clip is explicitly selected
   useEffect(() => {
     if (atlasMode !== 'articulation' || !activeMotionClip) return;
     engineRef.current?.setArticulationMotionClip(activeMotionClip, {
-      autoPlay: motionPlaying,
+      autoPlay: motionPlayingRef.current,
       speed: motionSpeed,
-      loop: motionLoop,
-      mirrored: motionMirrored,
-      startTime: motionTime,
+      loop: motionLoopRef.current,
+      mirrored: motionMirroredRef.current,
+      startTime: motionTimeRef.current,
     });
-    // Only re-attach when rig readiness or active clip identity changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atlasMode, articulationReadyTick, activeMotionClip?.id]);
+  }, [atlasMode, articulationReadyTick, activeMotionClip?.id, motionAttachSeq]);
 
   const pauseMotionForManualEdit = useCallback(() => {
-    setMotionPlaying((was) => {
-      if (was) engineRef.current?.setArticulationMotionPlaying(false);
-      return false;
-    });
+    if (motionPlayingRef.current) {
+      motionPlayingRef.current = false;
+      engineRef.current?.pauseArticulationMotionSilently();
+      setMotionPlaying(false);
+    }
   }, []);
 
   // ===================== ARTICULATION LAB HANDLERS =====================
   const handleArticulationDofChange = useCallback(
     (dofId: string, value: number) => {
       pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      if (Object.keys(muscleContractionsRef.current).length > 0) {
+        setMuscleContractions({});
+      }
       setActiveArticulationPresetId(null);
       setArticulationDofs((prev) => {
         const next = { ...prev, [dofId]: value };
@@ -526,6 +746,10 @@ export function App() {
   const handleArticulationBatchDofChange = useCallback(
     (partial: Record<string, number>) => {
       pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      if (Object.keys(muscleContractionsRef.current).length > 0) {
+        setMuscleContractions({});
+      }
       setActiveArticulationPresetId(null);
       setArticulationDofs((prev) => {
         const next = { ...prev };
@@ -546,11 +770,36 @@ export function App() {
 
   const handleArticulationOptsChange = useCallback((partial: Partial<ArticulationOptions>) => {
     setArticulationOpts((prev) => ({ ...prev, ...partial }));
+    if (typeof partial.romClamp === 'boolean') {
+      if (muscleBaseDofsRef.current) {
+        setArticulationDofs(
+          computeDofsFromMuscles(muscleBaseDofsRef.current, muscleContractionsRef.current, partial.romClamp)
+        );
+      } else if (partial.romClamp) {
+        setArticulationDofs((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const d of ANATOMICAL_DOFS) {
+            const cur = next[d.id] ?? d.defaultVal;
+            const clamped = Math.max(d.min, Math.min(d.max, cur));
+            if (clamped !== cur) {
+              next[d.id] = clamped;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+    }
   }, []);
 
   const handleResetArticulationJoint = useCallback(
     (jointId: string) => {
       pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      if (Object.keys(muscleContractionsRef.current).length > 0) {
+        setMuscleContractions({});
+      }
       setActiveArticulationPresetId(null);
       setArticulationDofs((prev) => {
         const next = { ...prev };
@@ -564,6 +813,9 @@ export function App() {
   );
 
   const handleResetArticulationAll = useCallback(() => {
+    motionPlayingRef.current = false;
+    motionTimeRef.current = 0;
+    muscleBaseDofsRef.current = null;
     setActiveMotionClip(null);
     setMotionPlaying(false);
     setMotionTime(0);
@@ -577,59 +829,50 @@ export function App() {
 
   const handleMuscleContractionChange = useCallback(
     (actuator: MuscleActuatorDef, pct: number, side: MuscleActuatorSide) => {
-      const prevPct = muscleContractions[actuator.id] ?? 0;
-      const deltaRatio = (pct - prevPct) / 100;
-      setMuscleContractions((prev) => ({ ...prev, [actuator.id]: pct }));
-      if (Math.abs(deltaRatio) < 1e-5) return;
-
+      pauseMotionForManualEdit();
+      if (!muscleBaseDofsRef.current) {
+        muscleBaseDofsRef.current = { ...articulationDofsRef.current };
+      }
+      const prevMap = muscleContractionsRef.current;
+      const cur = prevMap[actuator.id] ?? { left: 0, right: 0 };
+      const clampedPct = Math.max(0, Math.min(100, pct));
+      const updatedEntry = {
+        left: side === 'both' || side === 'left' ? clampedPct : cur.left,
+        right: side === 'both' || side === 'right' ? clampedPct : cur.right,
+      };
+      const nextMap: MuscleContractionState = { ...prevMap };
+      if (updatedEntry.left <= 0 && updatedEntry.right <= 0) {
+        delete nextMap[actuator.id];
+      } else {
+        nextMap[actuator.id] = updatedEntry;
+      }
+      muscleContractionsRef.current = nextMap;
+      setMuscleContractions(nextMap);
       setActiveArticulationPresetId(null);
-      setArticulationDofs((prev) => {
-        const next = { ...prev };
-        const clamp = articulationOpts.romClamp;
-        const applyDelta = (dofId: string, dDeg: number) => {
-          const def = DOF_BY_ID[dofId];
-          if (!def) return;
-          const cur = next[dofId] ?? def.defaultVal;
-          const raw = cur + dDeg;
-          next[dofId] = clamp ? Math.max(def.min, Math.min(def.max, raw)) : raw;
-        };
-
-        for (const eff of actuator.effects) {
-          if (eff.dofTemplate.includes('{side}')) {
-            if (side === 'both' || side === 'left') {
-              applyDelta(eff.dofTemplate.replace('{side}', 'l'), deltaRatio * eff.deltaDeg);
-            }
-            if (side === 'both' || side === 'right') {
-              applyDelta(eff.dofTemplate.replace('{side}', 'r'), deltaRatio * eff.deltaDeg);
-            }
-          } else if (eff.sideSign) {
-            // Contralateral / ipsilateral axial torques cancel when both sides contract equally
-            if (side === 'left') {
-              applyDelta(eff.dofTemplate, deltaRatio * eff.deltaDeg * eff.sideSign);
-            } else if (side === 'right') {
-              applyDelta(eff.dofTemplate, -deltaRatio * eff.deltaDeg * eff.sideSign);
-            }
-          } else {
-            const scale = actuator.bilateral && side !== 'both' ? 0.6 : 1.0;
-            applyDelta(eff.dofTemplate, deltaRatio * eff.deltaDeg * scale);
-          }
-        }
-        return next;
-      });
+      setArticulationDofs(computeDofsFromMuscles(muscleBaseDofsRef.current, nextMap, articulationOpts.romClamp));
     },
-    [muscleContractions, articulationOpts.romClamp]
+    [articulationOpts.romClamp, pauseMotionForManualEdit]
   );
 
   const handleResetMuscles = useCallback(() => {
+    pauseMotionForManualEdit();
+    const hadBase = muscleBaseDofsRef.current !== null;
+    const restore = hadBase ? { ...muscleBaseDofsRef.current! } : createNeutralDofMap();
+    muscleBaseDofsRef.current = null;
+    muscleContractionsRef.current = {};
     setMuscleContractions({});
-    setArticulationDofs(createNeutralDofMap());
+    setArticulationDofs(restore);
     setPinnedMuscleId(null);
-    setActiveArticulationPresetId('anatomical-neutral');
-  }, []);
+    if (!hadBase) {
+      setActiveArticulationPresetId('anatomical-neutral');
+    }
+  }, [pauseMotionForManualEdit]);
 
   const handleApplyArticulationPreset = useCallback(
     (preset: BuiltInArticulationPreset) => {
       pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      muscleContractionsRef.current = {};
       const base = createNeutralDofMap();
       for (const [k, v] of Object.entries(preset.dofs)) {
         if (typeof v === 'number') base[k] = v;
@@ -642,38 +885,47 @@ export function App() {
     [pauseMotionForManualEdit]
   );
 
-  const handleArticulationMirror = useCallback((dir: 'l2r' | 'r2l' | 'swap') => {
-    setActiveArticulationPresetId(null);
-    setArticulationDofs((prev) => {
-      const next = { ...prev };
-      if (dir === 'l2r') {
-        for (const d of ANATOMICAL_DOFS) {
-          if (d.side === 'left' && d.mirrorId) {
-            next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
-          }
-        }
-      } else if (dir === 'r2l') {
-        for (const d of ANATOMICAL_DOFS) {
-          if (d.side === 'right' && d.mirrorId) {
-            next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
-          }
-        }
-      } else {
-        // Swap L <-> R and negate axial yaw / lateral tilt
-        for (const d of ANATOMICAL_DOFS) {
-          if (d.side === 'left' && d.mirrorId) {
-            const lVal = prev[d.id] ?? d.defaultVal;
-            const rVal = prev[d.mirrorId] ?? d.defaultVal;
-            next[d.id] = rVal * (d.mirrorSign ?? 1);
-            next[d.mirrorId] = lVal * (d.mirrorSign ?? 1);
-          } else if (d.side === 'center' && d.mirrorId === d.id && d.mirrorSign === -1) {
-            next[d.id] = -(prev[d.id] ?? d.defaultVal);
-          }
-        }
+  const handleArticulationMirror = useCallback(
+    (dir: 'l2r' | 'r2l' | 'swap') => {
+      pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      if (Object.keys(muscleContractionsRef.current).length > 0) {
+        muscleContractionsRef.current = {};
+        setMuscleContractions({});
       }
-      return next;
-    });
-  }, []);
+      setActiveArticulationPresetId(null);
+      setArticulationDofs((prev) => {
+        const next = { ...prev };
+        if (dir === 'l2r') {
+          for (const d of ANATOMICAL_DOFS) {
+            if (d.side === 'left' && d.mirrorId) {
+              next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
+            }
+          }
+        } else if (dir === 'r2l') {
+          for (const d of ANATOMICAL_DOFS) {
+            if (d.side === 'right' && d.mirrorId) {
+              next[d.mirrorId] = (prev[d.id] ?? d.defaultVal) * (d.mirrorSign ?? 1);
+            }
+          }
+        } else {
+          // Swap L <-> R and negate axial yaw / lateral tilt
+          for (const d of ANATOMICAL_DOFS) {
+            if (d.side === 'left' && d.mirrorId) {
+              const lVal = prev[d.id] ?? d.defaultVal;
+              const rVal = prev[d.mirrorId] ?? d.defaultVal;
+              next[d.id] = rVal * (d.mirrorSign ?? 1);
+              next[d.mirrorId] = lVal * (d.mirrorSign ?? 1);
+            } else if (d.side === 'center' && d.mirrorId === d.id && d.mirrorSign === -1) {
+              next[d.id] = -(prev[d.id] ?? d.defaultVal);
+            }
+          }
+        }
+        return next;
+      });
+    },
+    [pauseMotionForManualEdit]
+  );
 
   const handleSaveCustomArticulationPose = useCallback(
     (name: string) => {
@@ -690,12 +942,18 @@ export function App() {
     [articulationDofs]
   );
 
-  const handleLoadCustomArticulationPose = useCallback((pose: CustomArticulationPose) => {
-    setArticulationDofs(normalizeLoadedDofs(pose.dofs));
-    setMuscleContractions({});
-    setPinnedMuscleId(null);
-    setActiveArticulationPresetId(`custom:${pose.id}`);
-  }, []);
+  const handleLoadCustomArticulationPose = useCallback(
+    (pose: CustomArticulationPose) => {
+      pauseMotionForManualEdit();
+      muscleBaseDofsRef.current = null;
+      muscleContractionsRef.current = {};
+      setArticulationDofs(normalizeLoadedDofs(pose.dofs));
+      setMuscleContractions({});
+      setPinnedMuscleId(null);
+      setActiveArticulationPresetId(`custom:${pose.id}`);
+    },
+    [pauseMotionForManualEdit]
+  );
 
   const handleDeleteCustomArticulationPose = useCallback((id: string) => {
     setCustomArticulationPoses((prev) => prev.filter((p) => p.id !== id));
@@ -703,10 +961,12 @@ export function App() {
   }, []);
 
   const handleImportCustomArticulationPoses = useCallback((imported: CustomArticulationPose[]) => {
+    const clean = sanitizeCustomPoses(imported);
+    if (clean.length === 0) return;
     setCustomArticulationPoses((prev) => {
       const seen = new Set(prev.map((p) => p.id));
       const merged = [...prev];
-      for (const p of imported) {
+      for (const p of clean) {
         if (!seen.has(p.id)) {
           merged.unshift(p);
           seen.add(p.id);
@@ -719,34 +979,32 @@ export function App() {
   const handleCaptureArticulationPng = useCallback(() => {
     const dataUrl = engineRef.current?.captureSnapshot(false);
     if (!dataUrl) return;
+    const safeTag = (activeArticulationPresetId || 'custom').replace(/[^a-zA-Z0-9_-]/g, '_');
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `open-anato-articulation-${activeArticulationPresetId || 'custom'}.png`;
+    a.download = `open-anato-articulation-${safeTag}.png`;
     a.click();
   }, [activeArticulationPresetId]);
 
   // ===================== 74-DOF MOTION CLIP HANDLERS =====================
-  const handleSelectMotionClip = useCallback(
-    (clip: OpenAnatoMotionClip) => {
-      setActiveMotionClip(clip);
-      setMotionTime(0);
-      setMotionPlaying(true);
-      setActiveArticulationPresetId(null);
-      setMuscleContractions({});
-      engineRef.current?.setArticulationMotionClip(clip, {
-        autoPlay: true,
-        speed: motionSpeed,
-        loop: motionLoop,
-        mirrored: motionMirrored,
-        startTime: 0,
-      });
-    },
-    [motionSpeed, motionLoop, motionMirrored]
-  );
+  const handleSelectMotionClip = useCallback((clip: OpenAnatoMotionClip) => {
+    muscleBaseDofsRef.current = null;
+    muscleContractionsRef.current = {};
+    motionTimeRef.current = 0;
+    motionPlayingRef.current = true;
+    setActiveMotionClip(clip);
+    setMotionTime(0);
+    setMotionPlaying(true);
+    setActiveArticulationPresetId(null);
+    setMuscleContractions({});
+    setMotionAttachSeq((n) => n + 1);
+  }, []);
 
   const handleStopMotionClip = useCallback(() => {
     const snap = engineRef.current?.getCurrentArticulationDofs();
     if (snap) setArticulationDofs(snap);
+    motionPlayingRef.current = false;
+    motionTimeRef.current = 0;
     setActiveMotionClip(null);
     setMotionPlaying(false);
     setMotionTime(0);
@@ -754,15 +1012,16 @@ export function App() {
   }, []);
 
   const handleToggleMotionPlay = useCallback(() => {
-    if (!activeMotionClip) return;
-    setMotionPlaying((prev) => {
-      const next = !prev;
-      engineRef.current?.setArticulationMotionPlaying(next);
-      return next;
-    });
-  }, [activeMotionClip]);
+    if (!activeMotionClipRef.current) return;
+    const next = !motionPlayingRef.current;
+    motionPlayingRef.current = next;
+    setMotionPlaying(next);
+    engineRef.current?.setArticulationMotionPlaying(next);
+  }, []);
 
   const handleScrubMotion = useCallback((timeSec: number) => {
+    motionPlayingRef.current = false;
+    motionTimeRef.current = timeSec;
     setMotionPlaying(false);
     engineRef.current?.setArticulationMotionPlaying(false);
     setMotionTime(timeSec);
@@ -771,16 +1030,17 @@ export function App() {
 
   const handleStepMotionFrame = useCallback(
     (deltaFrames: number) => {
-      if (!activeMotionClip) return;
-      const dur = getMotionDuration(activeMotionClip);
-      const stepSec = deltaFrames / Math.max(1, activeMotionClip.fps);
-      const rawNext = motionTime + stepSec;
-      const next = motionLoop
+      const clip = activeMotionClipRef.current;
+      if (!clip) return;
+      const dur = getMotionDuration(clip);
+      const stepSec = deltaFrames / Math.max(1, clip.fps);
+      const rawNext = motionTimeRef.current + stepSec;
+      const next = motionLoopRef.current
         ? ((rawNext % dur) + dur) % dur
         : Math.max(0, Math.min(dur, rawNext));
       handleScrubMotion(next);
     },
-    [activeMotionClip, motionTime, motionLoop, handleScrubMotion]
+    [handleScrubMotion]
   );
 
   const handleMotionSpeedChange = useCallback((sp: number) => {
@@ -789,19 +1049,17 @@ export function App() {
   }, []);
 
   const handleToggleMotionLoop = useCallback(() => {
-    setMotionLoop((prev) => {
-      const next = !prev;
-      engineRef.current?.setArticulationMotionLoop(next);
-      return next;
-    });
+    const next = !motionLoopRef.current;
+    motionLoopRef.current = next;
+    setMotionLoop(next);
+    engineRef.current?.setArticulationMotionLoop(next);
   }, []);
 
   const handleToggleMotionMirror = useCallback(() => {
-    setMotionMirrored((prev) => {
-      const next = !prev;
-      engineRef.current?.setArticulationMotionMirrored(next);
-      return next;
-    });
+    const next = !motionMirroredRef.current;
+    motionMirroredRef.current = next;
+    setMotionMirrored(next);
+    engineRef.current?.setArticulationMotionMirrored(next);
   }, []);
 
   const handleImportMotionClips = useCallback(
@@ -814,46 +1072,48 @@ export function App() {
         return Array.from(byId.values());
       });
       const first = clips[0];
+      const localizedName = getLocalizedMotionName(first, lang);
+      const extraCount = clips.length > 1 ? ` (+${clips.length - 1})` : '';
       setMotionImportNotice({
         ok: true,
-        text: `✓ ${first.name} (${first.frames.length}f · ${first.fps}fps · ${first.dofIds.length} DOF)`,
+        text: `✓ ${localizedName}${extraCount} (${first.frames.length}f · ${first.fps}fps · ${first.dofIds.length} DOF)`,
       });
-      if (atlasMode !== 'articulation') {
+      setArticulationTabSignal({ tab: 'motions', seq: Date.now() });
+      if (atlasModeRef.current !== 'articulation') {
         handleAtlasModeChange('articulation');
       }
+      muscleBaseDofsRef.current = null;
+      muscleContractionsRef.current = {};
+      motionTimeRef.current = 0;
+      motionPlayingRef.current = true;
       setActiveMotionClip(first);
       setMotionTime(0);
       setMotionPlaying(true);
       setActiveArticulationPresetId(null);
       setMuscleContractions({});
-      engineRef.current?.setArticulationMotionClip(first, {
-        autoPlay: true,
-        speed: motionSpeed,
-        loop: motionLoop,
-        mirrored: motionMirrored,
-        startTime: 0,
-      });
+      setMotionAttachSeq((n) => n + 1);
     },
-    [atlasMode, handleAtlasModeChange, motionSpeed, motionLoop, motionMirrored]
+    [handleAtlasModeChange, lang]
   );
 
   const handleDeleteImportedMotion = useCallback((id: string) => {
     setImportedMotions((prev) => prev.filter((c) => c.id !== id));
-    setActiveMotionClip((prev) => {
-      if (prev?.id === id) {
-        engineRef.current?.setArticulationMotionClip(null);
-        setMotionPlaying(false);
-        setMotionTime(0);
-        return null;
-      }
-      return prev;
-    });
+    if (activeMotionClipRef.current?.id === id) {
+      const snap = engineRef.current?.getCurrentArticulationDofs();
+      if (snap) setArticulationDofs(snap);
+      motionPlayingRef.current = false;
+      motionTimeRef.current = 0;
+      setActiveMotionClip(null);
+      setMotionPlaying(false);
+      setMotionTime(0);
+      engineRef.current?.setArticulationMotionClip(null);
+    }
   }, []);
 
   const handleSaveCurrentMotionFrameAsPose = useCallback(() => {
     if (!activeMotionClip) return;
     const snap = engineRef.current?.getCurrentArticulationDofs() ?? articulationDofs;
-    const fIdx = Math.min(activeMotionClip.frames.length - 1, Math.round(motionTime * activeMotionClip.fps)) + 1;
+    const fIdx = Math.min(activeMotionClip.frames.length - 1, Math.round(motionTimeRef.current * activeMotionClip.fps)) + 1;
     const poseName = `${getLocalizedMotionName(activeMotionClip, lang)} #F${fIdx}`;
     const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
     const newPose: CustomArticulationPose = {
@@ -864,14 +1124,19 @@ export function App() {
     };
     setCustomArticulationPoses((prev) => [newPose, ...prev]);
     setMotionImportNotice({ ok: true, text: `✓ ${poseName}` });
-  }, [activeMotionClip, articulationDofs, motionTime, lang]);
+  }, [activeMotionClip, articulationDofs, lang]);
 
   const handleViewportDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
+      dragDepthRef.current = 0;
       setIsDraggingMotionFile(false);
       const file = e.dataTransfer.files?.[0];
-      if (!file || !file.name.toLowerCase().endsWith('.json')) return;
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.json')) {
+        setMotionImportNotice({ ok: false, text: UI_STRINGS[lang].articulation.motionInvalidFile });
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
         try {
@@ -924,14 +1189,15 @@ export function App() {
   );
 
   const handleTogglePosePlay = useCallback(() => {
-    setPosePlaying((prev) => {
-      const next = !prev;
-      engineRef.current?.setPosePlaying(next);
-      return next;
-    });
+    const next = !posePlayingRef.current;
+    posePlayingRef.current = next;
+    setPosePlaying(next);
+    engineRef.current?.setPosePlaying(next);
   }, []);
 
   const handleScrubPose = useCallback((norm: number) => {
+    posePlayingRef.current = false;
+    poseNormTimeRef.current = norm;
     setPosePlaying(false);
     engineRef.current?.setPosePlaying(false);
     setPoseNormTime(norm);
@@ -940,10 +1206,10 @@ export function App() {
 
   const handleStepPoseFrame = useCallback(
     (delta: number) => {
-      const next = (poseNormTime + delta + 1) % 1;
+      const next = (poseNormTimeRef.current + delta + 1) % 1;
       handleScrubPose(next);
     },
-    [poseNormTime, handleScrubPose]
+    [handleScrubPose]
   );
 
   const handlePoseSpeedChange = useCallback((sp: number) => {
@@ -962,19 +1228,17 @@ export function App() {
   }, []);
 
   const handleToggleMirror = useCallback(() => {
-    setPoseMirrored((prev) => {
-      const next = !prev;
-      engineRef.current?.setPoseMirrored(next);
-      return next;
-    });
+    const next = !poseMirroredRef.current;
+    poseMirroredRef.current = next;
+    setPoseMirrored(next);
+    engineRef.current?.setPoseMirrored(next);
   }, []);
 
   const handleTogglePoseSkeleton = useCallback(() => {
-    setShowPoseSkeleton((prev) => {
-      const next = !prev;
-      engineRef.current?.setShowPoseSkeleton(next);
-      return next;
-    });
+    const next = !showPoseSkeletonRef.current;
+    showPoseSkeletonRef.current = next;
+    setShowPoseSkeleton(next);
+    engineRef.current?.setShowPoseSkeleton(next);
   }, []);
 
   const handleLightingChange = useCallback((l: StudioLighting) => {
@@ -997,11 +1261,11 @@ export function App() {
     if (!dataUrl) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `open-anato-${activePose.id}-${Math.round(poseNormTime * 100)}${grayscaleStudy ? '-bw' : ''}.png`;
+    a.download = `open-anato-${activePose.id}-${Math.round(poseNormTimeRef.current * 100)}${grayscaleStudy ? '-bw' : ''}.png`;
     a.click();
-  }, [activePose.id, poseNormTime, grayscaleStudy]);
+  }, [activePose.id, grayscaleStudy]);
 
-  // Croquis Timer Controls & Interval
+  // Croquis Timer Controls & Pure Interval
   const handleStartCroquis = useCallback(
     (seconds: number) => {
       setCroquis({
@@ -1020,23 +1284,26 @@ export function App() {
     if (!croquis.active || croquis.paused || atlasMode !== 'pose-studio') return;
     const id = window.setInterval(() => {
       setCroquis((prev) => {
-        if (!prev.active || prev.paused) return prev;
-        if (prev.remainingSec <= 1) {
-          handleRandomPose(true);
-          return {
-            ...prev,
-            remainingSec: prev.intervalSec,
-            completedCount: prev.completedCount + 1,
-          };
-        }
+        if (!prev.active || prev.paused || prev.remainingSec <= 0) return prev;
         return { ...prev, remainingSec: prev.remainingSec - 1 };
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [croquis.active, croquis.paused, atlasMode, handleRandomPose]);
+  }, [croquis.active, croquis.paused, atlasMode]);
+
+  useEffect(() => {
+    if (!croquis.active || croquis.paused || atlasMode !== 'pose-studio' || croquis.remainingSec > 0) return;
+    handleRandomPose(true);
+    setCroquis((prev) =>
+      prev.active && prev.remainingSec <= 0
+        ? { ...prev, remainingSec: prev.intervalSec, completedCount: prev.completedCount + 1 }
+        : prev
+    );
+  }, [croquis.active, croquis.paused, croquis.remainingSec, atlasMode, handleRandomPose]);
 
   // ===================== ANATOMY HANDLERS =====================
   const handleSelectItemFromUI = useCallback((item: SceneItem, focus = true) => {
+    setHiddenOrder((prev) => (prev.includes(item.uid) ? prev.filter((u) => u !== item.uid) : prev));
     setSelectedItem(item);
     setNoteDraftStructure(item);
     if (focus) {
@@ -1076,6 +1343,11 @@ export function App() {
     setShowMuscles(true);
     setShowBones(true);
     setShowNeutralSkin(true);
+    setShowForceVector(true);
+    setShowJoints(false);
+    isOrthoRef.current = false;
+    setIsOrtho(false);
+    engineRef.current?.setProjection(false);
     setClipMode('none');
     setActiveKinesiology(null);
     setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
@@ -1100,6 +1372,10 @@ export function App() {
       setSelectedItem(null);
       setIsolatedUid(null);
       setHiddenOrder([]);
+      setShowMuscles(true);
+      setShowBones(true);
+      setMuscleOpacity(1);
+      setClipMode('none');
       setQuizFeedback(null);
       const q = pickQuizQuestion(items, mode);
       if (!q) return;
@@ -1120,11 +1396,13 @@ export function App() {
   );
 
   const handleAnswerNameQuiz = useCallback((optionUid: string) => {
+    const cur = quizRef.current;
+    if (!cur.targetItem || cur.answered) return;
+    const opt = cur.options.find((o) => o.uid === optionUid);
+    const isRight = opt?.infoId === cur.targetItem.infoId;
+    setQuizFeedback({ uid: cur.targetItem.uid, correct: isRight });
     setQuiz((prev) => {
       if (!prev.targetItem || prev.answered) return prev;
-      const opt = prev.options.find((o) => o.uid === optionUid);
-      const isRight = opt?.infoId === prev.targetItem.infoId;
-      setQuizFeedback({ uid: prev.targetItem.uid, correct: isRight });
       return {
         ...prev,
         answered: true,
@@ -1192,12 +1470,27 @@ export function App() {
     });
   }, []);
 
-  const handleToggleOrtho = useCallback(() => {
-    setIsOrtho((prev) => {
-      const next = !prev;
-      engineRef.current?.setProjection(next);
-      return next;
+  const handleImportNotes = useCallback((rawImported: StudyNote[]) => {
+    const clean = sanitizeStudyNotes(rawImported);
+    if (clean.length === 0) return;
+    setNotes((prev) => {
+      const seen = new Set(prev.map((n) => n.id));
+      const merged = [...prev];
+      for (const n of clean) {
+        if (!seen.has(n.id)) {
+          merged.unshift(n);
+          seen.add(n.id);
+        }
+      }
+      return merged;
     });
+  }, []);
+
+  const handleToggleOrtho = useCallback(() => {
+    const next = !isOrthoRef.current;
+    isOrthoRef.current = next;
+    setIsOrtho(next);
+    engineRef.current?.setProjection(next);
   }, []);
 
   const handleClipModeChange = useCallback((nextMode: 'none' | 'axial' | 'sagittal') => {
@@ -1209,8 +1502,16 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'escape' && showAboutModal) {
+        setShowAboutModal(false);
+        return;
+      }
 
       if (atlasMode === 'pose-studio') {
         if (e.code === 'Space') {
@@ -1228,13 +1529,12 @@ export function App() {
           handleStepPoseFrame(0.03);
           return;
         }
-        if (e.key.toLowerCase() === 'n') {
+        if (key === 'n') {
           handleRandomPose(true);
           return;
         }
       }
 
-      const key = e.key.toLowerCase();
       if (atlasMode === 'articulation') {
         if (activeMotionClip) {
           if (e.code === 'Space') {
@@ -1268,7 +1568,6 @@ export function App() {
         if (key === 'escape') {
           setArticulationSelectedBone(null);
           setPinnedMuscleId(null);
-          setShowAboutModal(false);
           return;
         }
       }
@@ -1288,7 +1587,6 @@ export function App() {
         setSelectedItem(null);
         setIsolatedUid(null);
         setActiveKinesiology(null);
-        setShowAboutModal(false);
       } else if (['1', '2', '3', '4', '5', '6'].includes(key)) {
         const presets: CameraPresetKey[] = ['front', 'back', 'left', 'right', 'top', 'iso'];
         engineRef.current?.flyToPreset(presets[parseInt(key, 10) - 1]);
@@ -1297,6 +1595,7 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    showAboutModal,
     atlasMode,
     articulationSelectedBone,
     activeMotionClip,
@@ -1313,24 +1612,37 @@ export function App() {
   ]);
 
   const hideTooltipForQuiz = quiz.active && !quiz.answered;
-  const hoverLoc = hoverInfo ? getLocalizedStructure(hoverInfo.item.info, lang) : null;
+  const hoverLoc = hoveredItem ? getLocalizedStructure(hoveredItem.info, lang) : null;
   const formatClock = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const initialHoverX = Math.max(12, Math.min(hoverPosRef.current.x + 16, typeof window !== 'undefined' ? window.innerWidth - 285 : 600));
+  const initialHoverY = Math.max(12, hoverPosRef.current.y - 44);
+
   return (
     <div
       className="relative w-screen h-screen overflow-hidden studio-viewport select-none"
+      onDragEnter={(e) => {
+        if (Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setIsDraggingMotionFile(true);
+        }
+      }}
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer.types).includes('Files')) {
           e.preventDefault();
-          if (!isDraggingMotionFile) setIsDraggingMotionFile(true);
         }
       }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setIsDraggingMotionFile(false);
+      onDragLeave={() => {
+        dragDepthRef.current -= 1;
+        if (dragDepthRef.current <= 0) {
+          dragDepthRef.current = 0;
+          setIsDraggingMotionFile(false);
+        }
       }}
       onDrop={handleViewportDrop}
     >
@@ -1409,7 +1721,11 @@ export function App() {
             <Loader2 className="w-8 h-8 text-rose-400 animate-spin mx-auto" />
             <div className="text-sm font-bold text-white">{t.loadingTitle}</div>
             <p className="text-xs text-slate-400">
-              {lang === 'ko' && loading.status ? loading.status : t.loadingSwitch}
+              {lang === 'ko' && loading.status
+                ? loading.status
+                : loading.progress <= 5
+                  ? t.loadingInit
+                  : t.loadingSwitch}
             </p>
             <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
               <div
@@ -1419,6 +1735,45 @@ export function App() {
             </div>
             <div className="text-[11px] font-mono-code text-rose-300">{loading.progress}%</div>
           </div>
+        </div>
+      )}
+
+      {/* Model Load Error Recovery Overlay */}
+      {loadError && !loading.active && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#080b11]/80 backdrop-blur-md p-4">
+          <div className="glass-panel px-6 py-5 rounded-2xl max-w-sm w-full text-center space-y-3 shadow-2xl border border-rose-500/40">
+            <AlertTriangle className="w-7 h-7 text-rose-400 mx-auto" />
+            <div className="text-sm font-bold text-white">{t.loadErrorTitle}</div>
+            <p className="text-xs text-slate-300 break-words leading-relaxed">{loadError}</p>
+            <button
+              onClick={() => handleAtlasModeChange(atlasMode)}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> {t.loadErrorRetry}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Shell-Level Motion / Import Toast (visible across all modes and tabs) */}
+      {motionImportNotice && (
+        <div
+          role="status"
+          className={`fixed top-[72px] left-1/2 -translate-x-1/2 z-40 glass-panel px-3.5 py-2 rounded-xl shadow-2xl border flex items-center gap-2.5 max-w-[min(92vw,480px)] pointer-events-auto ${
+            motionImportNotice.ok
+              ? 'border-emerald-500/50 text-emerald-100'
+              : 'border-rose-500/50 text-rose-100'
+          }`}
+        >
+          <span className="text-xs font-medium truncate">{motionImportNotice.text}</span>
+          <button
+            onClick={() => setMotionImportNotice(null)}
+            title={t.btnClose}
+            aria-label={t.btnClose}
+            className="p-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800/80 shrink-0 transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -1450,6 +1805,8 @@ export function App() {
           <div className="flex items-center gap-1">
             <button
               onClick={() => setCroquis((prev) => ({ ...prev, paused: !prev.paused }))}
+              title={croquis.paused ? t.articulation.motionPlay : t.articulation.motionPause}
+              aria-label={croquis.paused ? t.articulation.motionPlay : t.articulation.motionPause}
               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
             >
               {croquis.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -1459,12 +1816,16 @@ export function App() {
                 handleRandomPose(true);
                 setCroquis((prev) => ({ ...prev, remainingSec: prev.intervalSec }));
               }}
+              title={t.btnRandomPose}
+              aria-label={t.btnRandomPose}
               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => setCroquis((prev) => ({ ...prev, active: false }))}
+              title={t.croquisStop}
+              aria-label={t.croquisStop}
               className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 transition"
             >
               <X className="w-3.5 h-3.5" />
@@ -1487,7 +1848,7 @@ export function App() {
 
         {/* Middle Row */}
         {atlasMode === 'pose-studio' ? (
-          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
             <PoseStudioSidebar
               lang={lang}
               activePose={activePose}
@@ -1525,7 +1886,7 @@ export function App() {
             />
           </div>
         ) : atlasMode === 'articulation' ? (
-          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
             <ArticulationSidebar
               lang={lang}
               dofs={articulationDofs}
@@ -1542,6 +1903,7 @@ export function App() {
               motionLoop={motionLoop}
               motionMirrored={motionMirrored}
               motionImportNotice={motionImportNotice}
+              openTabSignal={articulationTabSignal}
               onDofChange={handleArticulationDofChange}
               onBatchDofChange={handleArticulationBatchDofChange}
               onOptionsChange={handleArticulationOptsChange}
@@ -1585,7 +1947,7 @@ export function App() {
             />
           </div>
         ) : (
-          <div className="flex-1 flex items-start justify-between gap-3 min-h-0">
+          <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
             <LeftSidebar
               lang={lang}
               activeTab={leftTab}
@@ -1611,9 +1973,10 @@ export function App() {
               onToggleQuizHint={() => setQuiz((prev) => ({ ...prev, showHint: true }))}
               notes={notes}
               noteDraftStructure={noteDraftStructure}
+              onClearNoteDraft={() => setNoteDraftStructure(null)}
               onSaveNote={handleSaveNote}
               onDeleteNote={(id) => setNotes((prev) => prev.filter((n) => n.id !== id))}
-              onImportNotes={(imported) => setNotes(imported)}
+              onImportNotes={handleImportNotes}
               onJumpToStructureId={handleSelectByInfoId}
             />
 
@@ -1716,13 +2079,13 @@ export function App() {
         )}
       </div>
 
-      {/* Cursor-following Hover Tooltip (Anatomy modes) */}
-      {hoverInfo && hoverLoc && !loading.active && atlasMode !== 'pose-studio' && atlasMode !== 'articulation' && (
+      {/* Cursor-following Hover Tooltip (Anatomy modes — position driven via DOM transform ref) */}
+      {hoveredItem && hoverLoc && !loading.active && atlasMode !== 'pose-studio' && atlasMode !== 'articulation' && (
         <div
-          className="fixed z-30 pointer-events-none glass-chip px-3 py-1.5 rounded-xl shadow-xl border border-sky-400/35 max-w-[270px]"
+          ref={hoverTooltipRef}
+          className="fixed left-0 top-0 z-30 pointer-events-none glass-chip px-3 py-1.5 rounded-xl shadow-xl border border-sky-400/35 max-w-[270px] will-change-transform"
           style={{
-            left: Math.min(hoverInfo.pos.x + 16, window.innerWidth - 285),
-            top: Math.max(hoverInfo.pos.y - 44, 12),
+            transform: `translate3d(${initialHoverX}px, ${initialHoverY}px, 0)`,
           }}
         >
           {hideTooltipForQuiz ? (
@@ -1739,7 +2102,7 @@ export function App() {
                     <span className="text-slate-500">·</span>
                   </>
                 )}
-                <span className="text-slate-400 shrink-0">{t.sideShort[hoverInfo.item.side]}</span>
+                <span className="text-slate-400 shrink-0">{t.sideShort[hoveredItem.side]}</span>
               </div>
             </>
           )}
@@ -1753,7 +2116,10 @@ export function App() {
           onClick={() => setShowAboutModal(false)}
         >
           <div
-            className="glass-panel max-w-lg w-full rounded-2xl p-5 shadow-2xl space-y-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.modalTitle}
+            className="glass-panel max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-2xl p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-700/60 pb-3">
@@ -1762,6 +2128,8 @@ export function App() {
               </h2>
               <button
                 onClick={() => setShowAboutModal(false)}
+                title={t.btnClose}
+                aria-label={t.btnClose}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />

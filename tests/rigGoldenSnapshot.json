@@ -1,0 +1,1720 @@
+{
+  "rootPos": [
+    0,
+    -0.329326414,
+    0
+  ],
+  "bones": {
+    "body_root": {
+      "q": [
+        0.090645344,
+        0.220299859,
+        -0.073408574,
+        0.968433051
+      ],
+      "wp": [
+        0,
+        0.670673586,
+        -0.04
+      ]
+    },
+    "pelvis": {
+      "q": [
+        0.115274388,
+        0.102359587,
+        -0.071973405,
+        0.985420803
+      ],
+      "wp": [
+        0.012138514,
+        0.747590703,
+        -0.033261034
+      ]
+    },
+    "lumbar_lower": {
+      "q": [
+        0.079082756,
+        0.061826965,
+        -0.043860658,
+        0.993981683
+      ],
+      "wp": [
+        0.044089288,
+        0.80485275,
+        -0.010673295
+      ]
+    },
+    "lumbar_upper": {
+      "q": [
+        0.072257708,
+        0.074622641,
+        -0.04446114,
+        0.993596242
+      ],
+      "wp": [
+        0.08739632,
+        0.865414641,
+        0.012580918
+      ]
+    },
+    "thoracic_lower": {
+      "q": [
+        0.051744071,
+        -0.080026543,
+        0.035882983,
+        0.994801847
+      ],
+      "wp": [
+        0.155106572,
+        0.94250221,
+        0.040684806
+      ]
+    },
+    "thoracic_upper": {
+      "q": [
+        0.047770595,
+        -0.079794804,
+        0.033130469,
+        0.995114632
+      ],
+      "wp": [
+        0.261280614,
+        1.065401152,
+        0.095163451
+      ]
+    },
+    "cervical_lower": {
+      "q": [
+        -0.026767317,
+        0.042933082,
+        0.027670463,
+        0.998335919
+      ],
+      "wp": [
+        0.392042171,
+        1.152704752,
+        0.20369684
+      ]
+    },
+    "cervical_upper": {
+      "q": [
+        -0.023115146,
+        0.054278126,
+        0.025005267,
+        0.997945044
+      ],
+      "wp": [
+        0.432661328,
+        1.178496169,
+        0.241826709
+      ]
+    },
+    "head": {
+      "q": [
+        -0.032859887,
+        0.096448086,
+        0.022788932,
+        0.994534393
+      ],
+      "wp": [
+        0.469282367,
+        1.204467161,
+        0.277735025
+      ]
+    },
+    "mandible": {
+      "q": [
+        0.224907693,
+        -0.019130482,
+        -0.00441662,
+        0.974182246
+      ],
+      "wp": [
+        0.506246545,
+        1.200505415,
+        0.312861071
+      ]
+    },
+    "clavicle_l": {
+      "q": [
+        -0.012232964,
+        -0.06867547,
+        0.174939542,
+        0.98210498
+      ],
+      "wp": [
+        0.387556996,
+        1.029625477,
+        0.222785458
+      ]
+    },
+    "scapula_l": {
+      "q": [
+        0,
+        0,
+        0.312334919,
+        0.949972052
+      ],
+      "wp": [
+        0.520043739,
+        1.08203642,
+        0.119584896
+      ]
+    },
+    "shoulder_l": {
+      "q": [
+        -0.766087948,
+        -0.339441588,
+        0.319188125,
+        0.442727462
+      ],
+      "wp": [
+        0.559712262,
+        1.063096661,
+        0.104429244
+      ]
+    },
+    "elbow_l": {
+      "q": [
+        -0.809016994,
+        0,
+        0,
+        0.587785252
+      ],
+      "wp": [
+        0.499614678,
+        0.960015794,
+        0.421621008
+      ]
+    },
+    "forearm_radius_l": {
+      "q": [
+        0.025911162,
+        -0.877277925,
+        0.174984473,
+        0.446197813
+      ],
+      "wp": [
+        0.492933907,
+        0.977567901,
+        0.425977708
+      ]
+    },
+    "wrist_l": {
+      "q": [
+        0.155577501,
+        -0.016351854,
+        0.103241544,
+        0.982277681
+      ],
+      "wp": [
+        0.310637662,
+        1.143880653,
+        0.290991642
+      ]
+    },
+    "thumb_cmc_l": {
+      "q": [
+        -0.197601126,
+        -0.271652559,
+        -0.253818476,
+        0.907047333
+      ],
+      "wp": [
+        0.309569756,
+        1.132253564,
+        0.260435621
+      ]
+    },
+    "thumb_mcp_l": {
+      "q": [
+        -0.286190807,
+        -0.04042526,
+        -0.133894921,
+        0.947909685
+      ],
+      "wp": [
+        0.260794609,
+        1.144522657,
+        0.240126648
+      ]
+    },
+    "thumb_ip_l": {
+      "q": [
+        -0.263580118,
+        -0.012430123,
+        -0.045436876,
+        0.963486639
+      ],
+      "wp": [
+        0.22301978,
+        1.142448494,
+        0.250745507
+      ]
+    },
+    "finger_index_mcp_l": {
+      "q": [
+        -0.526058393,
+        0.046024146,
+        0.074012847,
+        0.845970711
+      ],
+      "wp": [
+        0.286435134,
+        1.195561049,
+        0.199682419
+      ]
+    },
+    "finger_index_pip_l": {
+      "q": [
+        -0.634393284,
+        0,
+        0,
+        0.773010453
+      ],
+      "wp": [
+        0.255257891,
+        1.170613023,
+        0.175155382
+      ]
+    },
+    "finger_middle_mcp_l": {
+      "q": [
+        -0.396652992,
+        0.008654999,
+        0.02002449,
+        0.917709385
+      ],
+      "wp": [
+        0.277806071,
+        1.206956857,
+        0.220192778
+      ]
+    },
+    "finger_middle_pip_l": {
+      "q": [
+        -0.482900344,
+        0,
+        0,
+        0.875675315
+      ],
+      "wp": [
+        0.233777995,
+        1.192910549,
+        0.19871652
+      ]
+    },
+    "finger_ring_mcp_l": {
+      "q": [
+        -0.396441529,
+        -0.01557623,
+        -0.036037677,
+        0.917220138
+      ],
+      "wp": [
+        0.270957818,
+        1.21369135,
+        0.24038555
+      ]
+    },
+    "finger_ring_pip_l": {
+      "q": [
+        -0.482900344,
+        0,
+        0,
+        0.875675315
+      ],
+      "wp": [
+        0.225489195,
+        1.205765904,
+        0.228269792
+      ]
+    },
+    "finger_pinky_mcp_l": {
+      "q": [
+        -0.39475118,
+        -0.039749354,
+        -0.09196541,
+        0.91330929
+      ],
+      "wp": [
+        0.266580699,
+        1.214852863,
+        0.258619905
+      ]
+    },
+    "finger_pinky_pip_l": {
+      "q": [
+        -0.482900344,
+        0,
+        0,
+        0.875675315
+      ],
+      "wp": [
+        0.225436945,
+        1.209358459,
+        0.25501393
+      ]
+    },
+    "clavicle_r": {
+      "q": [
+        0,
+        0,
+        -0.159881188,
+        0.987136265
+      ],
+      "wp": [
+        0.355872395,
+        1.042908303,
+        0.250274594
+      ]
+    },
+    "scapula_r": {
+      "q": [
+        0,
+        0,
+        -0.315649037,
+        0.948876012
+      ],
+      "wp": [
+        0.281911834,
+        1.192068163,
+        0.307117988
+      ]
+    },
+    "shoulder_r": {
+      "q": [
+        -0.090035135,
+        -0.300684699,
+        -0.783504728,
+        0.536286049
+      ],
+      "wp": [
+        0.255520089,
+        1.204306573,
+        0.343390528
+      ]
+    },
+    "elbow_r": {
+      "q": [
+        -0.382683432,
+        0,
+        0,
+        0.923879533
+      ],
+      "wp": [
+        0.394697411,
+        1.501028154,
+        0.429611037
+      ]
+    },
+    "forearm_radius_r": {
+      "q": [
+        0.011079888,
+        0.375133353,
+        -0.074825218,
+        0.923879533
+      ],
+      "wp": [
+        0.412534874,
+        1.508050238,
+        0.427560363
+      ]
+    },
+    "wrist_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.640234831,
+        1.520772427,
+        0.592193183
+      ]
+    },
+    "thumb_cmc_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.661038573,
+        1.496589909,
+        0.5849537
+      ]
+    },
+    "thumb_mcp_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.706228298,
+        1.469780455,
+        0.598412599
+      ]
+    },
+    "thumb_ip_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.73732182,
+        1.455851042,
+        0.617987184
+      ]
+    },
+    "finger_index_mcp_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.738876821,
+        1.502348933,
+        0.631235886
+      ]
+    },
+    "finger_index_pip_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.776169497,
+        1.488905649,
+        0.656226573
+      ]
+    },
+    "finger_middle_mcp_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.724866783,
+        1.51690098,
+        0.645965337
+      ]
+    },
+    "finger_middle_pip_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.758624899,
+        1.501860215,
+        0.681053298
+      ]
+    },
+    "finger_ring_mcp_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.709283501,
+        1.528691239,
+        0.656835071
+      ]
+    },
+    "finger_ring_pip_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.738361726,
+        1.51818015,
+        0.693180274
+      ]
+    },
+    "finger_pinky_mcp_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.693247777,
+        1.536555546,
+        0.66266673
+      ]
+    },
+    "finger_pinky_pip_r": {
+      "q": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "wp": [
+        0.716072868,
+        1.527812345,
+        0.696409457
+      ]
+    },
+    "hip_l": {
+      "q": [
+        -0.686613498,
+        0.022218003,
+        0.212275683,
+        0.694987265
+      ],
+      "wp": [
+        0.06764886,
+        0.658764943,
+        -0.104328509
+      ]
+    },
+    "patella_l": {
+      "q": [
+        0.459579861,
+        0,
+        0,
+        0.888136449
+      ],
+      "wp": [
+        0.435425172,
+        0.419373257,
+        0.141878891
+      ]
+    },
+    "knee_l": {
+      "q": [
+        0.834076243,
+        0.056930281,
+        0.087664946,
+        0.541655445
+      ],
+      "wp": [
+        0.437097018,
+        0.425677783,
+        0.145175868
+      ]
+    },
+    "ankle_l": {
+      "q": [
+        -0.156434465,
+        0,
+        0,
+        0.987688341
+      ],
+      "wp": [
+        0.205868096,
+        0.174395397,
+        -0.111606818
+      ]
+    },
+    "subtalar_l": {
+      "q": [
+        0,
+        0,
+        -0.121869343,
+        0.992546152
+      ],
+      "wp": [
+        0.190489556,
+        0.156232164,
+        -0.132525649
+      ]
+    },
+    "toe_big_l": {
+      "q": [
+        -0.3658935,
+        -0.053558582,
+        -0.021097286,
+        0.928874765
+      ],
+      "wp": [
+        0.297646662,
+        0.059349733,
+        -0.098967502
+      ]
+    },
+    "toe_2_l": {
+      "q": [
+        -0.241913406,
+        0.008128635,
+        0.002026696,
+        0.970261677
+      ],
+      "wp": [
+        0.31044027,
+        0.061618065,
+        -0.121709057
+      ]
+    },
+    "toe_3_l": {
+      "q": [
+        -0.241759419,
+        0.035555234,
+        0.008864915,
+        0.96964407
+      ],
+      "wp": [
+        0.31124723,
+        0.067113209,
+        -0.139263321
+      ]
+    },
+    "toe_4_l": {
+      "q": [
+        -0.241308788,
+        0.06903583,
+        0.017212566,
+        0.967836686
+      ],
+      "wp": [
+        0.308366113,
+        0.072840441,
+        -0.156230878
+      ]
+    },
+    "toe_5_l": {
+      "q": [
+        -0.240460918,
+        0.106474733,
+        0.026547133,
+        0.964436067
+      ],
+      "wp": [
+        0.301341391,
+        0.080972029,
+        -0.174630078
+      ]
+    },
+    "hip_r": {
+      "q": [
+        0.115032347,
+        -0.135731936,
+        -0.228803144,
+        0.957075505
+      ],
+      "wp": [
+        -0.085847139,
+        0.693175903,
+        0.025559382
+      ]
+    },
+    "patella_r": {
+      "q": [
+        0.133640259,
+        0,
+        0,
+        0.991029909
+      ],
+      "wp": [
+        -0.490015305,
+        0.408830707,
+        -0.068895847
+      ]
+    },
+    "knee_r": {
+      "q": [
+        0.275637356,
+        0,
+        0,
+        0.961261696
+      ],
+      "wp": [
+        -0.489242831,
+        0.406671191,
+        -0.065330472
+      ]
+    },
+    "ankle_r": {
+      "q": [
+        0.207911691,
+        0,
+        0,
+        0.978147601
+      ],
+      "wp": [
+        -0.815701687,
+        0.322442048,
+        -0.327774879
+      ]
+    },
+    "subtalar_r": {
+      "q": [
+        0,
+        0,
+        -0.087155743,
+        0.996194698
+      ],
+      "wp": [
+        -0.829231119,
+        0.334467766,
+        -0.353781351
+      ]
+    },
+    "toe_big_r": {
+      "q": [
+        -0.342020143,
+        0,
+        0,
+        0.939692621
+      ],
+      "wp": [
+        -0.931710257,
+        0.230179576,
+        -0.32894187
+      ]
+    },
+    "toe_2_r": {
+      "q": [
+        -0.342020143,
+        0,
+        0,
+        0.939692621
+      ],
+      "wp": [
+        -0.945717864,
+        0.24428548,
+        -0.311888706
+      ]
+    },
+    "toe_3_r": {
+      "q": [
+        -0.342020143,
+        0,
+        0,
+        0.939692621
+      ],
+      "wp": [
+        -0.950023654,
+        0.260331356,
+        -0.30395208
+      ]
+    },
+    "toe_4_r": {
+      "q": [
+        -0.342020143,
+        0,
+        0,
+        0.939692621
+      ],
+      "wp": [
+        -0.952422647,
+        0.277611686,
+        -0.298988709
+      ]
+    },
+    "toe_5_r": {
+      "q": [
+        -0.342020143,
+        0,
+        0,
+        0.939692621
+      ],
+      "wp": [
+        -0.951980462,
+        0.298656667,
+        -0.29568519
+      ]
+    }
+  },
+  "meshes": [
+    {
+      "rawName": "Frontal bone",
+      "side": "center",
+      "primaryBoneId": "head",
+      "secondaryBoneId": "head",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 12872.52,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Mandible",
+      "side": "center",
+      "primaryBoneId": "mandible",
+      "secondaryBoneId": "mandible",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 14302.8,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Thoracic vertebra T6",
+      "side": "center",
+      "primaryBoneId": "thoracic_upper",
+      "secondaryBoneId": "thoracic_upper",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 8581.68,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Lumbar vertebra L3",
+      "side": "center",
+      "primaryBoneId": "lumbar_upper",
+      "secondaryBoneId": "lumbar_upper",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 5721.12,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Sacrum",
+      "side": "center",
+      "primaryBoneId": "pelvis",
+      "secondaryBoneId": "pelvis",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 2860.56,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Clavicle",
+      "side": "left",
+      "primaryBoneId": "clavicle_l",
+      "secondaryBoneId": "clavicle_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 15733.08,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Scapula",
+      "side": "left",
+      "primaryBoneId": "scapula_l",
+      "secondaryBoneId": "scapula_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 17163.36,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Humerus",
+      "side": "left",
+      "primaryBoneId": "shoulder_l",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 18593.64,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Radius",
+      "side": "left",
+      "primaryBoneId": "forearm_radius_l",
+      "secondaryBoneId": "forearm_radius_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 21454.2,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Ulna",
+      "side": "left",
+      "primaryBoneId": "elbow_l",
+      "secondaryBoneId": "elbow_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 20023.92,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Capitate",
+      "side": "left",
+      "primaryBoneId": "wrist_l",
+      "secondaryBoneId": "wrist_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 22884.48,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Proximal phalanx of index finger of hand",
+      "side": "left",
+      "primaryBoneId": "hip_l",
+      "secondaryBoneId": "hip_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 64362.6,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Femur",
+      "side": "left",
+      "primaryBoneId": "hip_l",
+      "secondaryBoneId": "hip_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 64362.6,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Patella",
+      "side": "left",
+      "primaryBoneId": "patella_l",
+      "secondaryBoneId": "patella_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 65792.88,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Tibia",
+      "side": "left",
+      "primaryBoneId": "knee_l",
+      "secondaryBoneId": "knee_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 67223.16,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Calcaneus",
+      "side": "left",
+      "primaryBoneId": "subtalar_l",
+      "secondaryBoneId": "subtalar_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 70083.72,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Proximal phalanx of first finger of foot",
+      "side": "left",
+      "primaryBoneId": "toe_big_l",
+      "secondaryBoneId": "toe_big_l",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 71514,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Clavicle",
+      "side": "right",
+      "primaryBoneId": "clavicle_r",
+      "secondaryBoneId": "clavicle_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 40047.84,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Scapula",
+      "side": "right",
+      "primaryBoneId": "scapula_r",
+      "secondaryBoneId": "scapula_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 41478.12,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Humerus",
+      "side": "right",
+      "primaryBoneId": "shoulder_r",
+      "secondaryBoneId": "shoulder_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 42908.4,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Radius",
+      "side": "right",
+      "primaryBoneId": "forearm_radius_r",
+      "secondaryBoneId": "forearm_radius_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 45768.96,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Ulna",
+      "side": "right",
+      "primaryBoneId": "elbow_r",
+      "secondaryBoneId": "elbow_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 44338.68,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Capitate",
+      "side": "right",
+      "primaryBoneId": "wrist_r",
+      "secondaryBoneId": "wrist_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 47199.24,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Proximal phalanx of index finger of hand",
+      "side": "right",
+      "primaryBoneId": "hip_r",
+      "secondaryBoneId": "hip_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 78665.4,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Femur",
+      "side": "right",
+      "primaryBoneId": "hip_r",
+      "secondaryBoneId": "hip_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 78665.4,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Patella",
+      "side": "right",
+      "primaryBoneId": "patella_r",
+      "secondaryBoneId": "patella_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 80095.68,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Tibia",
+      "side": "right",
+      "primaryBoneId": "knee_r",
+      "secondaryBoneId": "knee_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 81525.96,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Calcaneus",
+      "side": "right",
+      "primaryBoneId": "subtalar_r",
+      "secondaryBoneId": "subtalar_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 84386.52,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Proximal phalanx of first finger of foot",
+      "side": "right",
+      "primaryBoneId": "toe_big_r",
+      "secondaryBoneId": "toe_big_r",
+      "isBone": true,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 85816.8,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Long head of biceps brachii",
+      "side": "left",
+      "primaryBoneId": "scapula_l",
+      "secondaryBoneId": "forearm_radius_l",
+      "isBone": false,
+      "archGain": 1.4,
+      "restLength": 0.340000033,
+      "anchorPullOrigBone": null,
+      "swHash": 19028.66459355,
+      "boHash": 1791.070817645,
+      "bsHash": -13.16463629,
+      "uBulge": -0.116613654,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Long head of biceps brachii",
+      "side": "right",
+      "primaryBoneId": "scapula_r",
+      "secondaryBoneId": "forearm_radius_r",
+      "isBone": false,
+      "archGain": 1.4,
+      "restLength": 0.340000033,
+      "anchorPullOrigBone": null,
+      "swHash": 43352.054324973,
+      "boHash": 1795.014921478,
+      "bsHash": -10.186335411,
+      "uBulge": -0.006289082,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Sternocleidomastoid",
+      "side": "left",
+      "primaryBoneId": "thoracic_upper",
+      "secondaryBoneId": "head",
+      "isBone": false,
+      "archGain": 1.1,
+      "restLength": 0.159999967,
+      "anchorPullOrigBone": null,
+      "swHash": 10988.987040147,
+      "boHash": 1747.918057417,
+      "bsHash": -6.588142582,
+      "uBulge": -0.099399643,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Brachialis",
+      "side": "left",
+      "primaryBoneId": "shoulder_l",
+      "secondaryBoneId": "elbow_l",
+      "isBone": false,
+      "archGain": 1.3,
+      "restLength": 0.159999967,
+      "anchorPullOrigBone": null,
+      "swHash": 18977.861896764,
+      "boHash": 1797.472188458,
+      "bsHash": -10.576679776,
+      "uBulge": 0.502775638,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Long head of triceps brachii",
+      "side": "left",
+      "primaryBoneId": "scapula_l",
+      "secondaryBoneId": "elbow_l",
+      "isBone": false,
+      "archGain": 1.25,
+      "restLength": 0.371828929,
+      "anchorPullOrigBone": null,
+      "swHash": 18675.787942196,
+      "boHash": 1634.298061125,
+      "bsHash": -14.340054093,
+      "uBulge": -0.17576225,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Rectus femoris muscle",
+      "side": "left",
+      "primaryBoneId": "pelvis",
+      "secondaryBoneId": "knee_l",
+      "isBone": false,
+      "archGain": 1.25,
+      "restLength": 0.517696036,
+      "anchorPullOrigBone": null,
+      "swHash": 60481.06189147,
+      "boHash": 1771.448536529,
+      "bsHash": -14.382872198,
+      "uBulge": -0.017381212,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Pectoralis major muscle",
+      "side": "left",
+      "primaryBoneId": "thoracic_upper",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": false,
+      "archGain": 1.25,
+      "restLength": 0.187060525,
+      "anchorPullOrigBone": "thoracic_upper",
+      "swHash": 8581.68,
+      "boHash": 2005.972644223,
+      "bsHash": 1642.924492968,
+      "uBulge": -0.079495007,
+      "uAnchorPull": [
+        -0.031825692,
+        0.178687844,
+        0.075324818,
+        1
+      ]
+    },
+    {
+      "rawName": "Latissimus dorsi muscle",
+      "side": "left",
+      "primaryBoneId": "lumbar_upper",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": false,
+      "archGain": 0.9,
+      "restLength": 0.294079318,
+      "anchorPullOrigBone": "thoracic_upper",
+      "swHash": 7166.245411888,
+      "boHash": 2626.394490569,
+      "bsHash": 543.304726742,
+      "uBulge": -0.177102604,
+      "uAnchorPull": [
+        0.15889317,
+        -0.012424269,
+        0.22122518,
+        1
+      ]
+    },
+    {
+      "rawName": "Deltoid muscle",
+      "side": "left",
+      "primaryBoneId": "scapula_l",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": false,
+      "archGain": 1.2,
+      "restLength": 0.165447208,
+      "anchorPullOrigBone": "scapula_l",
+      "swHash": 17163.36,
+      "boHash": 2202.961743291,
+      "bsHash": 2513.287672299,
+      "uBulge": 0.064119482,
+      "uAnchorPull": [
+        -0.072470267,
+        0.041857214,
+        0.147120437,
+        1
+      ]
+    },
+    {
+      "rawName": "Gluteus maximus muscle",
+      "side": "left",
+      "primaryBoneId": "pelvis",
+      "secondaryBoneId": "hip_l",
+      "isBone": false,
+      "archGain": 1.15,
+      "restLength": 0.204032513,
+      "anchorPullOrigBone": "pelvis",
+      "swHash": 2860.56,
+      "boHash": 2354.523044695,
+      "bsHash": 1270.307454447,
+      "uBulge": -0.226297772,
+      "uAnchorPull": [
+        0.108857696,
+        -0.025486119,
+        0.074237724,
+        1
+      ]
+    },
+    {
+      "rawName": "Trapezius muscle",
+      "side": "left",
+      "primaryBoneId": "thoracic_lower",
+      "secondaryBoneId": "scapula_l",
+      "isBone": false,
+      "archGain": 0.85,
+      "restLength": 0.262656471,
+      "anchorPullOrigBone": null,
+      "swHash": 11350.825984502,
+      "boHash": 2207.773836815,
+      "bsHash": -4.675564544,
+      "uBulge": -0.031933651,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Supraspinatus muscle",
+      "side": "left",
+      "primaryBoneId": "scapula_l",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": false,
+      "archGain": 0.95,
+      "restLength": 0.104067854,
+      "anchorPullOrigBone": null,
+      "swHash": 17497.21389733,
+      "boHash": 2516.59760311,
+      "bsHash": -12.697488783,
+      "uBulge": -0.047574836,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Rectus abdominis muscle",
+      "side": "left",
+      "primaryBoneId": "pelvis",
+      "secondaryBoneId": "thoracic_lower",
+      "isBone": false,
+      "archGain": 0.75,
+      "restLength": 0.360000014,
+      "anchorPullOrigBone": null,
+      "swHash": 5544.94109998,
+      "boHash": 1700.090502368,
+      "bsHash": -4.163942532,
+      "uBulge": 0.181298565,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Flexor digitorum profundus",
+      "side": "left",
+      "primaryBoneId": "elbow_l",
+      "secondaryBoneId": "finger_middle_pip_l",
+      "isBone": false,
+      "archGain": 1,
+      "restLength": 0.340000033,
+      "anchorPullOrigBone": null,
+      "swHash": 24757.449094225,
+      "boHash": 1733.816296156,
+      "bsHash": -10.030366086,
+      "uBulge": -0.094078296,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Extensor hallucis longus",
+      "side": "left",
+      "primaryBoneId": "knee_l",
+      "secondaryBoneId": "toe_big_l",
+      "isBone": false,
+      "archGain": 1,
+      "restLength": 0.300000019,
+      "anchorPullOrigBone": null,
+      "swHash": 68431.431331588,
+      "boHash": 1787.996408666,
+      "bsHash": -11.089816782,
+      "uBulge": -0.06522247,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rawName": "Subacromial bursa",
+      "side": "left",
+      "primaryBoneId": "shoulder_l",
+      "secondaryBoneId": "shoulder_l",
+      "isBone": false,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 18593.64,
+      "boHash": 0,
+      "bsHash": 0,
+      "uBulge": null,
+      "uAnchorPull": null
+    },
+    {
+      "rawName": "Tendon sheath of flexor pollicis longus",
+      "side": "left",
+      "primaryBoneId": "forearm_radius_l",
+      "secondaryBoneId": "wrist_l",
+      "isBone": false,
+      "archGain": 0,
+      "restLength": null,
+      "anchorPullOrigBone": null,
+      "swHash": 22609.16572204,
+      "boHash": 15.270561494,
+      "bsHash": -4.814462986,
+      "uBulge": 0,
+      "uAnchorPull": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "telemetry": [
+    {
+      "infoId": "long-head-of-biceps-brachii",
+      "side": "left",
+      "strain": 0.094992164,
+      "restLength": 0.340000033,
+      "currentLength": 0.372297372
+    },
+    {
+      "infoId": "long-head-of-biceps-brachii",
+      "side": "right",
+      "strain": 0.004522654,
+      "restLength": 0.340000033,
+      "currentLength": 0.341537736
+    },
+    {
+      "infoId": "sternocleidomastoid-muscle",
+      "side": "left",
+      "strain": 0.104274222,
+      "restLength": 0.159999967,
+      "currentLength": 0.176683839
+    },
+    {
+      "infoId": "brachialis-muscle",
+      "side": "left",
+      "strain": -0.24789819,
+      "restLength": 0.159999967,
+      "currentLength": 0.120336264
+    },
+    {
+      "infoId": "long-head-of-triceps-brachii",
+      "side": "left",
+      "strain": 0.177000845,
+      "restLength": 0.371828929,
+      "currentLength": 0.437642963
+    },
+    {
+      "infoId": "rectus-femoris-muscle",
+      "side": "left",
+      "strain": 0.014200464,
+      "restLength": 0.517696036,
+      "currentLength": 0.52504756
+    },
+    {
+      "infoId": "pectoralis-major-muscle",
+      "side": "left",
+      "strain": 0.07022137,
+      "restLength": 0.187060525,
+      "currentLength": 0.200196171
+    },
+    {
+      "infoId": "latissimus-dorsi-muscle",
+      "side": "left",
+      "strain": 0.79580022,
+      "restLength": 0.294079318,
+      "currentLength": 0.528107704
+    },
+    {
+      "infoId": "deltoid-muscle",
+      "side": "left",
+      "strain": -0.04943625,
+      "restLength": 0.165447208,
+      "currentLength": 0.157268118
+    },
+    {
+      "infoId": "gluteus-maximus-muscle",
+      "side": "left",
+      "strain": 0.366060124,
+      "restLength": 0.204032513,
+      "currentLength": 0.27872068
+    },
+    {
+      "infoId": "trapezius-muscle",
+      "side": "left",
+      "strain": 0.039797413,
+      "restLength": 0.262656471,
+      "currentLength": 0.273109519
+    },
+    {
+      "infoId": "supraspinatus-muscle",
+      "side": "left",
+      "strain": 0.054108511,
+      "restLength": 0.104067854,
+      "currentLength": 0.10969881
+    },
+    {
+      "infoId": "rectus-abdominis-muscle",
+      "side": "left",
+      "strain": -0.175724107,
+      "restLength": 0.360000014,
+      "currentLength": 0.296739333
+    },
+    {
+      "infoId": "flexor-digitorum-profundus",
+      "side": "left",
+      "strain": 0.109240373,
+      "restLength": 0.340000033,
+      "currentLength": 0.377141764
+    },
+    {
+      "infoId": "extensor-hallucis-longus",
+      "side": "left",
+      "strain": 0.072207408,
+      "restLength": 0.300000019,
+      "currentLength": 0.321662243
+    }
+  ]
+}
