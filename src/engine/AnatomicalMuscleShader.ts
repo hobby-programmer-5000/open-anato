@@ -1,18 +1,28 @@
 import * as THREE from 'three';
 import type { ArticulationBoneId } from '../types/anatomy';
+import {
+  buildTissueFragmentChunks,
+  createSharedHyperrealUniforms,
+  GLSL_TISSUE_FRAG_PARS,
+  type SharedHyperrealUniforms,
+  type TissueShaderKind,
+} from './AnatomicalTissueShader';
 
 /**
- * Biomechanical GPU Muscle Deformation Shader (100% Open-Access Scientific Models):
+ * Biomechanical GPU Muscle Deformation + Histological Multi-Layer Tissue Optics Shader:
  * 1. GPU Dual-Quaternion Skinning (Kavan et al., ACM I3D 2007 / ACM TOG 2008)
  *    - Eliminates Linear Blend Skinning candy-wrapper collapse at 90°-175° bends (preserves 100% cross-section),
  *      allowing 100% bone-locked origin & insertion tendon footprints.
  * 2. Isovolumetric Muscle Belly Contraction Bulging & Eccentric Thinning
- *    (Scheepers et al., SIGGRAPH 1997; Zajac, 1989 MTU separation; Azizi et al., PNAS 2008 PMC2234215; Blemker & Delp, 2005)
+ *    (Scheepers et al., SIGGRAPH 1997; Zajac, 1989 MTU separation; Azizi et al., PNAS 2008; Blemker & Delp, 2005)
  *    - Constant-volume radial scaling r/r0 = sqrt(L0 / L) modulated along the curved 3D muscle belly envelope
  *      with outward superficial bias (bulging away from bone when contracting; thinning tautly when stretched; 0% at tendons).
- * 3. OpenSim-Style Analytical Bone-Wrapping Constraints (Delp et al., 2007; Arnold et al., 2010; Rajagopal et al., 2016)
- *    - 16 bone-attached oriented WrapEllipsoid / WrapSphere / WrapCapsule surfaces keep pectoralis, latissimus,
+ * 3. OpenSim-Style Analytical Bone-Wrapping Constraints (Delp et al., 2007; Rajagopal et al., 2016)
+ *    - 15 bone-attached oriented WrapEllipsoid / WrapSphere / WrapCapsule surfaces keep pectoralis, latissimus,
  *      deltoid, gluteus, quadriceps, hamstrings, biceps, and triceps wrapped cleanly outside ribs & joint condyles.
+ * 4. Histological Tissue Optics (Jacques, 2013; Bashkatov et al., 2011; Bolin et al., 1989; Walter et al., 2007)
+ *    - Wet serous epimysium dual-lobe GGX specular (F0 = 0.0272), feathered collagen myotendinous junctions (u -> 0, 1),
+ *      UV-free 3D anisotropic fascicle micro-striations, and oxygenated hemoglobin subsurface wrap diffusion.
  */
 
 export const MAX_WRAP_SURFACES = 16;
@@ -141,6 +151,13 @@ export function updateSharedWrapUniforms(
 const GLSL_DQS_AND_WRAP_HELPERS = /* glsl */ `
 attribute vec4 aBulgeOut;
 attribute vec4 aBulgeSym;
+attribute vec4 aTissueCoord;
+attribute vec3 aFiberAxis;
+
+varying vec3 vOaRestPos;
+varying vec4 vOaTissue;
+varying vec3 vOaFiberAxis;
+varying float vOaStrainBulge;
 
 uniform float uMuscleBulge;
 uniform vec4 uWrapSlots;
@@ -275,8 +292,13 @@ const GLSL_SKINNORMAL_DQS = /* glsl */ `
 
 const GLSL_BEGIN_VERTEX_BULGE = /* glsl */ `
 vec3 transformed = vec3( position );
+vOaRestPos = position;
+vOaTissue = aTissueCoord;
+vOaFiberAxis = aFiberAxis;
+vOaStrainBulge = 0.0;
 #ifdef USE_SKINNING
   float oaBulgeAmt = uMuscleBulge * uWrapSlots.w * aBulgeOut.w;
+  vOaStrainBulge = oaBulgeAmt;
   if (oaBulgeAmt > 0.0001) {
     transformed += aBulgeOut.xyz * oaBulgeAmt;
   } else if (oaBulgeAmt < -0.0001) {
@@ -309,10 +331,12 @@ const GLSL_SKINNING_VERTEX_DQS_AND_WRAP = /* glsl */ `
 #endif
 `;
 
+const _defaultHyperrealFallback = createSharedHyperrealUniforms(true);
+
 /**
  * Patches a MeshStandardMaterial in-place with GPU Dual-Quaternion Skinning,
  * Translational Broad-Sheet Anchor Pull, Isovolumetric Contraction Bulge / Eccentric Thinning,
- * and OpenSim Analytical Bone Wrapping.
+ * OpenSim Analytical Bone Wrapping, AND Histological Multi-Layer Tissue Optics.
  * All deforming muscle materials share ONE compiled WebGL program via customProgramCacheKey!
  */
 export function patchMuscleMaterialWithBiomechanicalDQS(
@@ -321,7 +345,9 @@ export function patchMuscleMaterialWithBiomechanicalDQS(
   slotA: number,
   slotB: number,
   wrapStrength: number,
-  useAnchorPull: boolean
+  useAnchorPull: boolean,
+  tissueKind: Extract<TissueShaderKind, 'muscle-proced' | 'tendon'> = 'muscle-proced',
+  sharedHyperreal: SharedHyperrealUniforms = _defaultHyperrealFallback
 ): MuscleMaterialUniforms {
   const localUniforms: MuscleMaterialUniforms = {
     uMuscleBulge: { value: 0.0 },
@@ -329,7 +355,9 @@ export function patchMuscleMaterialWithBiomechanicalDQS(
     uAnchorPull: { value: new THREE.Vector4(0, 0, 0, useAnchorPull ? 1.0 : 0.0) },
   };
 
-  mat.customProgramCacheKey = () => 'openanato-dqs-biomech-v3';
+  const fragChunks = buildTissueFragmentChunks(tissueKind);
+
+  mat.customProgramCacheKey = () => `openanato-dqs-biomech-hyperreal-${tissueKind}-v4`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uMuscleBulge = localUniforms.uMuscleBulge;
     shader.uniforms.uWrapSlots = localUniforms.uWrapSlots;
@@ -337,6 +365,7 @@ export function patchMuscleMaterialWithBiomechanicalDQS(
     shader.uniforms.uWrapPos = sharedWrap.uWrapPos;
     shader.uniforms.uWrapQuat = sharedWrap.uWrapQuat;
     shader.uniforms.uWrapRad = sharedWrap.uWrapRad;
+    shader.uniforms.uHyperreal = sharedHyperreal.uHyperreal;
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${GLSL_DQS_AND_WRAP_HELPERS}`)
@@ -344,6 +373,13 @@ export function patchMuscleMaterialWithBiomechanicalDQS(
       .replace('#include <skinnormal_vertex>', GLSL_SKINNORMAL_DQS)
       .replace('#include <begin_vertex>', GLSL_BEGIN_VERTEX_BULGE)
       .replace('#include <skinning_vertex>', GLSL_SKINNING_VERTEX_DQS_AND_WRAP);
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${GLSL_TISSUE_FRAG_PARS}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${fragChunks.colorAndRoughnessChunk}`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\nvec3 oaMacroNormal = normal;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${fragChunks.normalPerturbChunk}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${fragChunks.subsurfaceAndClearcoatChunk}`);
   };
   mat.needsUpdate = true;
 

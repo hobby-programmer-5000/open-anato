@@ -11,20 +11,21 @@ OpenAnato は、ブラウザ上で動作するオープンソースの 3D 人体
 
 - **オンライン版 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **オフライン実行:** リポジトリを取得後、[`docs/index.html`](docs/index.html) をそのままブラウザで開くだけ
+- **生体組織光学・ハイパーリアリズム研究レポート:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
 
 ---
 
 ## 4つのスタジオモード
 
-1. **PBR 筋アトラス (`pbr-muscles`)**: 126構造（63領域）の骨格筋探索、起始・停止・3D 作用線表示、関節運動別の主動筋・協働筋・拮抗筋分析、3D クイズ、学習ノート
-2. **全身 骨・筋解剖 (`full-dissection`)**: 826構造（骨・筋・軟骨・滑液包）の全身解剖、レイヤー非表示（`H`）・復元（`Z`）、水平・矢状断面スライス
+1. **PBR 筋アトラス (`pbr-muscles`)**: 126構造（63領域）の骨格筋探索、多層表皮 SSS トグル、起始・停止・3D 作用線表示、関節運動別の主動筋・協働筋・拮抗筋分析、3D クイズ、学習ノート
+2. **全身 骨・筋解剖 (`full-dissection`)**: 826構造（骨・筋・腱・軟骨・滑液包）の実写組織光学解剖（筋線維微細条理・筋腱移行部・ハバース皮質骨）、レイヤー非表示（`H`）・復元（`Z`）、水平・矢状断面スライス
 3. **関節・筋操作 (`articulation`)**:
    - 64骨 GPU Dual-Quaternion Skinning (Kavan et al., 2008) ＋ OpenSim 方式の15個の骨ラッピング曲面 ＋ 8骨脊椎チェーン
    - 24関節・74-DOF 生理的可動域（JOA/AAOS 準拠）、ISB 標準 `XZY` 股関節オイラー系、2:1 肩甲上腕リズム、5手指・5足趾の個別関節
-   - 解析的等体積（体積一定）筋腹膨隆・伸長近似シェーダとリアルタイム `%ΔL` ヒートマップ
+   - 解析的等体積（体積一定）筋腹膨隆・伸長連動の生体光学シェーダとリアルタイム `%ΔL` ヒートマップ
    - 3D 骨ギズモ直接操作、28筋収縮アクチュエータ、20種ポーズプリセット、カスタムポーズ JSON 保存・読込
    - **74-DOF モーションタイムライン**: NVIDIA `GEM-X` 実写モキャップ 5種 ＋ 再学習 `CyclicMotion74VAE` 2種 ＋ 内蔵バイオメカニクス動作 5種（計12種）＋ `.openanato-motion.json` ドラッグ＆ドロップ
-4. **ポーズ・クロッキー (`pose-studio`)**: CC0 男女リグ付きマネキン、241種ヒューマノイドモーション/ポーズ、コマ送り、石膏/木彫/セル/ワイヤーシェーダ、ライティング調整、構図ガイド、クロッキータイマー
+4. **ポーズ・クロッキー (`pose-studio`)**: CC0 男女リグ付きマネキン、241種ヒューマノイドモーション/ポーズ、コマ送り、**実写肌（`skin` 多層 SSS）**・石膏・木彫・セル・ワイヤーシェーダ、3種スタジオソフトボックス HDRI（`臨床実写`・`エコルシェ`・`自然光`）、構図ガイド、クロッキータイマー
 
 ---
 
@@ -38,6 +39,7 @@ OpenAnato は、ブラウザ上で動作するオープンソースの 3D 人体
 | **Phase 4 — サーバー不要 `file:///` オフライン実行・Pages ビルド** | IIFE バンドル、`fileProtocolBridge.ts`、メインスレッド Draco デコーダ、247個の遅延アセット（`docs/file-assets/`）により `docs/index.html` の単独起動と GitHub Pages 公開を両立。 |
 | **Phase 5 — 74-DOF モーションプレイヤー・Colab GPU パイプライン** | Catmull-Rom 60Hz+ 補間プレイヤー、`.openanato-motion.json` 仕様、[`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)（Track 1〜4）および [`colab/openanato_retarget.py`](colab/openanato_retarget.py) を実装。 |
 | **Phase 6 — NVIDIA `GEM-X` 抽出・目視 RLAIF 修正・`CyclicMotion74VAE` 再学習** | Chrome 目視検査で判明した深いスクワット時の股関節 `90°` ジンバルロックを ISB 標準 `XZY` へ変更（単体テスト誤差 `0.0°`）、SOMA-77 `HeadEnd` 頭蓋軸補正および肘伸展時の連続肩回旋補間を実装。不具合のあった単眼 `RTMW3D` 6種と旧 `VAE` を破棄し、**NVIDIA `GEM-X` 5種**（スクワット・デッドリフト・オーバーヘッドプレス・懸垂・ベントオーバーロウ）と Colab T4 GPU で再学習した **循環1D-Conv `CyclicMotion74VAE` 2種**（`loss 0.00488`、ループ段差 `≤ 1.2°`）を内蔵し Chrome `file:///` で全クリップ目視検証済み。 |
+| **Phase 7 — 多層生体組織光学・ソフトボックス HDRI・深度復元 GTAO ハイパーリアリズム** | 生体光学定数（$n \approx 1.38\text{--}1.55$）に基づく多層組織シェーダ（`AnatomicalTissueShader.ts`）を実装し、`body.glb` 全826メッシュに UV 非依存3D筋線維条理、羽毛状筋腱移行部（MTJ）、湿潤筋外膜2ローブ GGX 反射（$F_0 = 0.0272$）、ヘモグロビン SSS、ハバース皮質骨・海綿骨、硝子軟骨、実写肌（`skin`）SSS を導入。3種ソフトボックス HDRI（`AnatomicalStudioEnvironment.ts`）、`2048×2048` `PCFSoftShadowMap` 接地シャドウ、4x MSAA 単一パス深度復元 `GTAOShader`＋ポアソンデノイズ＋多重反射赤色 AO＋**Khronos PBR Neutral** トーンマッピング（`AnatomicalPostProcessor.ts`）を統合し、単体テスト30/30および Chrome WebGL 2.0 全4モード E2E 無エラー検証完了。 |
 
 ---
 
@@ -64,6 +66,9 @@ npm run serve:docs   # docs/ ローカル確認 (http://127.0.0.1:4173)
 
 ## 参考文献・標準規格
 
+- Jacques (2013), *Phys. Med. Biol.* 58(11), R37–R61 — 生体組織光学特性レビュー (https://doi.org/10.1088/0031-9155/58/11/R37)
+- Bashkatov, Genina, & Tuchin (2011), *J. Innov. Opt. Health Sci.* 04(1), 9–38 — 皮膚・皮下・筋組織の光学特性 (https://doi.org/10.1142/S1793545811001319)
+- Donner & Jensen (2005), *ACM Trans. Graph.* 24(3), 1032–1039 · Jimenez et al. (2015), *Comput. Graph. Forum* 34(6), 188–197 — 多層皮下散乱（全18文献：[`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md)）
 - Kavan et al. (2008), *ACM Trans. Graph.* 27(4) — Dual Quaternion Skinning
 - Delp et al. (2007), *IEEE Trans. Biomed. Eng.* 54(11) — OpenSim
 - Rajagopal et al. (2016), *IEEE Trans. Biomed. Eng.* 63(10) — Full-Body Musculoskeletal Model

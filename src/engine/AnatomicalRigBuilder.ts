@@ -2,20 +2,24 @@ import * as THREE from 'three';
 import { createAnatomicalSkeleton } from './rig/rigBoneSpecs';
 import { buildRiggedAnatomyMeshes, createApplyDisplayStyle } from './rig/rigSkinning';
 import { createRigKinematics } from './rig/rigKinematics';
+import { createSharedHyperrealUniforms, type SharedHyperrealUniforms } from './AnatomicalTissueShader';
 import type { AnatomicalRigInstance, RiggedAnatomyMesh } from './rig/rigTypes';
 
 export type { AnatomicalRigInstance, RiggedAnatomyMesh };
 
 /**
  * Builds the 64-bone anatomical articulation rig, GPU Dual-Quaternion + OpenSim bone-wrapping
- * SkinnedMeshes, live biomechanical strain kinematics, and display style controller from `body.glb`.
+ * SkinnedMeshes, histological tissue optics, live biomechanical strain kinematics, and display style controller from `body.glb`.
  */
-export function buildAnatomicalRigFromBodyGltf(rawScene: THREE.Group): AnatomicalRigInstance {
+export function buildAnatomicalRigFromBodyGltf(
+  rawScene: THREE.Group,
+  sharedHyperreal: SharedHyperrealUniforms = createSharedHyperrealUniforms(true)
+): AnatomicalRigInstance {
   const rigRoot = new THREE.Group();
   rigRoot.name = 'AnatomicalArticulationRig';
 
   const skeletonBundle = createAnatomicalSkeleton(rigRoot);
-  const { meshes, sharedWrapUniforms } = buildRiggedAnatomyMeshes(rawScene, rigRoot, skeletonBundle);
+  const { meshes, sharedWrapUniforms } = buildRiggedAnatomyMeshes(rawScene, rigRoot, skeletonBundle, sharedHyperreal);
   const { applyDofs, extractDofsFromBone, syncBoneBoundingSpheres } = createRigKinematics(
     rigRoot,
     skeletonBundle,

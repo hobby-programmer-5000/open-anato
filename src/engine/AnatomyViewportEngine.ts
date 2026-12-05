@@ -4,7 +4,6 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import {
   AnatomicalDofMap,
@@ -22,6 +21,7 @@ import {
   PoseTweaks,
   SceneItem,
   SideType,
+  StudioAtmosphere,
   StudioLighting,
 } from '../types/anatomy';
 import { resolveStructureInfo } from '../data/bonesDb';
@@ -29,6 +29,20 @@ import { enrichJoints } from '../data/kinesiologyDb';
 import { createNeutralDofMap, DOF_BY_ID } from '../data/articulationDb';
 import { getMotionDuration, sampleMotionClipDofs } from '../data/articulationMotions';
 import { AnatomicalRigInstance, buildAnatomicalRigFromBodyGltf } from './AnatomicalRigBuilder';
+import { AnatomicalPostProcessor } from './AnatomicalPostProcessor';
+import {
+  ATMOSPHERE_PRESETS,
+  buildStudioEnvironmentPMREM,
+  populatePhotorealStudioFloor,
+  type StudioFloorHandles,
+} from './AnatomicalStudioEnvironment';
+import {
+  attachTissueAttributes,
+  createSharedHyperrealUniforms,
+  patchStaticTissueMaterial,
+  type SharedHyperrealUniforms,
+  type TissueShaderKind,
+} from './AnatomicalTissueShader';
 import { patchDracoForFileProtocol } from '../utils/fileProtocolBridge';
 
 /** Resolves public asset paths relative to Vite BASE_URL so both root & GitHub Pages subpaths work consistently. */
@@ -202,7 +216,12 @@ export class AnatomyViewportEngine {
   private isOrtho = false;
   private controls: OrbitControls;
   private pmremGenerator: THREE.PMREMGenerator;
-  private envRT: THREE.WebGLRenderTarget;
+  private envRTByAtmosphere: Partial<Record<StudioAtmosphere, THREE.WebGLRenderTarget>> = {};
+  private activeAtmosphere: StudioAtmosphere = 'surgical';
+  private hyperrealEnabled = true;
+  private sharedHyperreal: SharedHyperrealUniforms = createSharedHyperrealUniforms(true);
+  private postProcessor: AnatomicalPostProcessor;
+  private floorHandles!: StudioFloorHandles;
 
   private gltfLoader: GLTFLoader;
   private dracoLoader: DRACOLoader;
@@ -249,7 +268,7 @@ export class AnatomyViewportEngine {
   private mannequinMixers: Partial<Record<MannequinGender, THREE.AnimationMixer>> = {};
   private poseClipCache = new Map<string, THREE.AnimationClip>();
   private activeGender: MannequinGender = 'male';
-  private activeShader: MannequinShader = 'plaster';
+  private activeShader: MannequinShader = 'skin';
   private activePoseId = 'land-three-point';
   private activeAction: THREE.AnimationAction | null = null;
   private poseDuration = 1.0;
@@ -346,44 +365,61 @@ export class AnatomyViewportEngine {
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
 
+    const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    // Khronos PBR Neutral preserves true oxygenated myoglobin/hemoglobin crimson without ACES orange hue shift
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = ATMOSPHERE_PRESETS.surgical.exposure;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.localClippingEnabled = true;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
 
-    // Studio IBL environment for rich PBR muscle fiber normal/roughness response
+    // Calibrated Studio Softbox HDRI environment (surgical / museum / daylight)
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRT = this.pmremGenerator.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.55;
+    const initialEnv = buildStudioEnvironmentPMREM(this.pmremGenerator, 'surgical');
+    this.envRTByAtmosphere.surgical = initialEnv;
+    this.scene.environment = initialEnv.texture;
+    this.scene.environmentIntensity = ATMOSPHERE_PRESETS.surgical.envIntensity;
 
-    // 3-point medical & art studio lighting
-    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.55);
+    // 3-point shadow-casting medical & figure studio lighting
+    const initAtm = ATMOSPHERE_PRESETS.surgical;
+    this.hemiLight = new THREE.HemisphereLight(initAtm.hemiSky, initAtm.hemiGround, initAtm.hemiIntensity);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
-    this.keyLight.position.set(2.4, 3.2, 3.4);
+    this.keyLight = new THREE.DirectionalLight(initAtm.keyColor, initAtm.keyIntensity);
+    this.keyLight.position.set(...initAtm.keyPos);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 9.5;
+    this.keyLight.shadow.camera.left = -1.18;
+    this.keyLight.shadow.camera.right = 1.18;
+    this.keyLight.shadow.camera.top = 2.24;
+    this.keyLight.shadow.camera.bottom = -0.14;
+    this.keyLight.shadow.bias = -0.00025;
+    this.keyLight.shadow.normalBias = 0.014;
+    this.keyLight.shadow.radius = 2.2;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xbae6fd, 0.9);
-    this.fillLight.position.set(-2.8, 1.8, 1.8);
+    this.fillLight = new THREE.DirectionalLight(initAtm.fillColor, initAtm.fillIntensity);
+    this.fillLight.position.set(...initAtm.fillPos);
     this.scene.add(this.fillLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xfda4af, 0.95);
-    this.rimLight.position.set(0.0, 2.5, -3.2);
+    this.rimLight = new THREE.DirectionalLight(initAtm.rimColor, initAtm.rimIntensity);
+    this.rimLight.position.set(...initAtm.rimPos);
     this.scene.add(this.rimLight);
+
+    this.postProcessor = new AnatomicalPostProcessor(this.renderer, width * dpr, height * dpr);
 
     // 3-tone crisp cel-shading gradient map for comic/anime lighting study
     const gradData = new Uint8Array([70, 70, 70, 255, 168, 168, 168, 255, 255, 255, 255, 255]);
@@ -544,61 +580,62 @@ export class AnatomyViewportEngine {
   }
 
   private setupStudioFloor() {
-    const ringGeo = new THREE.RingGeometry(0.45, 0.462, 64);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x334155,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const innerRing = new THREE.Mesh(ringGeo, ringMat);
-    innerRing.position.y = 0.002;
-    innerRing.renderOrder = -1;
-    this.floorGroup.add(innerRing);
-
-    const outerGeo = new THREE.RingGeometry(0.88, 0.892, 96);
-    outerGeo.rotateX(-Math.PI / 2);
-    const outerRing = new THREE.Mesh(
-      outerGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x1e293b,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-    outerRing.position.y = 0.001;
-    outerRing.renderOrder = -2;
-    this.floorGroup.add(outerRing);
-
-    const discGeo = new THREE.CircleGeometry(0.88, 64);
-    discGeo.rotateX(-Math.PI / 2);
-    const discMat = new THREE.MeshBasicMaterial({
-      color: 0x0f172a,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const disc = new THREE.Mesh(discGeo, discMat);
-    disc.position.y = 0.0;
-    disc.renderOrder = -3;
-    this.floorGroup.add(disc);
-
-    // Subtle anatomical compass ticks (Front +Z marker)
-    const tickGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0.004, 0.48),
-      new THREE.Vector3(0, 0.004, 0.85),
-    ]);
-    const tickMat = new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.6, depthWrite: false });
-    const tick = new THREE.Line(tickGeo, tickMat);
-    tick.renderOrder = 0;
-    this.floorGroup.add(tick);
-
+    this.floorHandles = populatePhotorealStudioFloor(this.floorGroup);
+    this.floorHandles.shadowMat.opacity = ATMOSPHERE_PRESETS[this.activeAtmosphere].shadowOpacity;
     this.scene.add(this.floorGroup);
+  }
+
+  public setHyperrealEnabled(enabled: boolean): void {
+    this.hyperrealEnabled = enabled;
+    this.sharedHyperreal.uHyperreal.value = enabled ? 1.0 : 0.0;
+    this.floorHandles.pedestalMat.uniforms.uHyperreal.value = enabled ? 1.0 : 0.0;
+    this.floorHandles.shadowCatcher.visible = enabled;
+    this.renderer.shadowMap.enabled = enabled;
+    this.keyLight.castShadow = enabled;
+    this.renderer.toneMapping = enabled ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = enabled ? ATMOSPHERE_PRESETS[this.activeAtmosphere].exposure : 1.12;
+  }
+
+  public setStudioAtmosphere(atmosphere: StudioAtmosphere): void {
+    this.activeAtmosphere = atmosphere;
+    let envRT = this.envRTByAtmosphere[atmosphere];
+    if (!envRT) {
+      envRT = buildStudioEnvironmentPMREM(this.pmremGenerator, atmosphere);
+      this.envRTByAtmosphere[atmosphere] = envRT;
+    }
+    const p = ATMOSPHERE_PRESETS[atmosphere];
+    this.scene.environment = envRT.texture;
+    this.scene.environmentIntensity = p.envIntensity;
+
+    this.hemiLight.color.setHex(p.hemiSky);
+    this.hemiLight.groundColor.setHex(p.hemiGround);
+    this.hemiLight.intensity = p.hemiIntensity;
+
+    this.keyLight.color.setHex(p.keyColor);
+    this.keyLight.intensity = p.keyIntensity;
+    this.keyLight.position.set(...p.keyPos);
+
+    this.fillLight.color.setHex(p.fillColor);
+    this.fillLight.intensity = p.fillIntensity;
+    this.fillLight.position.set(...p.fillPos);
+
+    this.rimLight.color.setHex(p.rimColor);
+    this.rimLight.intensity = p.rimIntensity;
+    this.rimLight.position.set(...p.rimPos);
+
+    this.floorHandles.shadowMat.opacity = p.shadowOpacity;
+    if (this.hyperrealEnabled) {
+      this.renderer.toneMappingExposure = p.exposure;
+    }
+  }
+
+  private renderFrame(): void {
+    if (this.hyperrealEnabled) {
+      this.postProcessor.render(this.scene, this.activeCamera);
+    } else {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.activeCamera);
+    }
   }
 
   private detachGizmoSafely() {
@@ -708,7 +745,7 @@ export class AnatomyViewportEngine {
       if (this.activeMode === 'articulation') {
         this.callbacks.onLoadingProgress?.('articulation', 90, '관절 피벗 계층 및 근섬유 스킨 가중치 계산 중...');
       }
-      const rig = buildAnatomicalRigFromBodyGltf(gltf.scene);
+      const rig = buildAnatomicalRigFromBodyGltf(gltf.scene, this.sharedHyperreal);
       // Dispose raw source GLTF geometries/materials (preserving any textures cloned into rig materials)
       disposeObjectTree(gltf.scene, undefined, false);
 
@@ -1131,6 +1168,8 @@ export class AnatomyViewportEngine {
         }
         if (obj instanceof THREE.SkinnedMesh || obj instanceof THREE.Mesh) {
           obj.frustumCulled = false; // prevent culling during dramatic flips/jumps
+          obj.castShadow = true;
+          obj.receiveShadow = true;
           const m = obj.material;
           if (Array.isArray(m)) m.forEach((mm) => mm && disposeMaterial(mm, origMats, origTex));
           else if (m) disposeMaterial(m, origMats, origTex);
@@ -1181,13 +1220,24 @@ export class AnatomyViewportEngine {
     const cached = this.mannequinShaderMats[shader];
     if (cached) return cached;
     let mat: THREE.Material;
-    if (shader === 'wood') {
-      mat = new THREE.MeshStandardMaterial({
-        color: 0xd4a373,
-        roughness: 0.6,
-        metalness: 0.04,
+    if (shader === 'skin') {
+      const std = new THREE.MeshStandardMaterial({
+        color: 0xd89f86,
+        roughness: 0.44,
+        metalness: 0.01,
         side: THREE.DoubleSide,
       });
+      patchStaticTissueMaterial(std, 'skin', this.sharedHyperreal, false);
+      mat = std;
+    } else if (shader === 'wood') {
+      const std = new THREE.MeshStandardMaterial({
+        color: 0xd4a373,
+        roughness: 0.52,
+        metalness: 0.03,
+        side: THREE.DoubleSide,
+      });
+      patchStaticTissueMaterial(std, 'wood', this.sharedHyperreal, false);
+      mat = std;
     } else if (shader === 'cel') {
       mat = new THREE.MeshToonMaterial({
         color: 0xe2e8f0,
@@ -1203,13 +1253,15 @@ export class AnatomyViewportEngine {
         side: THREE.DoubleSide,
       });
     } else {
-      // plaster (classic matte sculptor's clay/gypsum for value study)
-      mat = new THREE.MeshStandardMaterial({
+      // plaster (Carrara alabaster / sculptor's gypsum cast with soft marble subsurface wrap)
+      const std = new THREE.MeshStandardMaterial({
         color: 0xe8e2d8,
-        roughness: 0.78,
+        roughness: 0.72,
         metalness: 0.02,
         side: THREE.DoubleSide,
       });
+      patchStaticTissueMaterial(std, 'plaster', this.sharedHyperreal, false);
+      mat = std;
     }
     this.mannequinShaderMats[shader] = mat;
     return mat;
@@ -1490,14 +1542,7 @@ export class AnatomyViewportEngine {
   }
 
   public resetDefaultLighting() {
-    this.hemiLight.intensity = 0.55;
-    this.keyLight.position.set(2.4, 3.2, 3.4);
-    this.keyLight.intensity = 1.85;
-    this.fillLight.position.set(-2.8, 1.8, 1.8);
-    this.fillLight.intensity = 0.9;
-    this.rimLight.position.set(0.0, 2.5, -3.2);
-    this.rimLight.intensity = 0.95;
-    this.scene.environmentIntensity = 0.55;
+    this.setStudioAtmosphere(this.activeAtmosphere);
   }
 
   public setFov(fov: number) {
@@ -1507,7 +1552,7 @@ export class AnatomyViewportEngine {
   }
 
   public captureSnapshot(grayscale = false): string {
-    this.renderer.render(this.scene, this.activeCamera);
+    this.renderFrame();
     const srcCanvas = this.renderer.domElement;
     if (!grayscale) {
       return srcCanvas.toDataURL('image/png');
@@ -1605,6 +1650,8 @@ export class AnatomyViewportEngine {
       group.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
         obj.geometry.computeBoundsTree?.();
+        obj.castShadow = true;
+        obj.receiveShadow = true;
 
         const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
         const clonedMats = rawMats.map((m) => {
@@ -1645,6 +1692,19 @@ export class AnatomyViewportEngine {
           sceneItem = existing;
           contextKind = 'muscle';
           obj.userData.uid = uid;
+
+          clonedMats.forEach((cm) => {
+            const matLower = (cm.name || '').toLowerCase();
+            if (matLower.includes('tendon') || matLower.includes('aponeurosis') || reg.region === 'achilles-tendon') {
+              patchStaticTissueMaterial(cm, 'tendon', this.sharedHyperreal, false);
+            } else if (cm.normalMap) {
+              cm.normalScale?.set(1.32, 1.32);
+              patchStaticTissueMaterial(cm, 'muscle-pbr', this.sharedHyperreal, false);
+            } else {
+              attachTissueAttributes(obj.geometry, existing?.info.pullAxis ?? null, obj.name || reg.id);
+              patchStaticTissueMaterial(cm, 'muscle-proced', this.sharedHyperreal, true);
+            }
+          });
         } else {
           const matName = clonedMats[0]?.name?.toLowerCase() || '';
           const parentName = obj.parent && obj.parent !== group ? obj.parent.name : '';
@@ -1652,17 +1712,35 @@ export class AnatomyViewportEngine {
           if (matName.includes('neutral') || lname.includes('surface')) {
             contextKind = 'skin';
             clonedMats.forEach((cm) => {
-              cm.roughness = 0.72;
-              cm.metalness = 0.04;
+              cm.roughness = 0.44;
+              cm.metalness = 0.01;
+              patchStaticTissueMaterial(cm, 'skin', this.sharedHyperreal, false);
             });
           } else if (matName.includes('muscle') || matName.includes('tendon') || lname.includes('extensor') || lname.includes('iliotibial')) {
             contextKind = 'muscle';
+            clonedMats.forEach((cm) => {
+              const ml = (cm.name || '').toLowerCase();
+              if (ml.includes('tendon') || ml.includes('aponeurosis') || lname.includes('iliotibial')) {
+                patchStaticTissueMaterial(cm, 'tendon', this.sharedHyperreal, false);
+              } else if (cm.normalMap) {
+                cm.normalScale?.set(1.32, 1.32);
+                patchStaticTissueMaterial(cm, 'muscle-pbr', this.sharedHyperreal, false);
+              } else {
+                attachTissueAttributes(obj.geometry, null, obj.name);
+                patchStaticTissueMaterial(cm, 'muscle-proced', this.sharedHyperreal, true);
+              }
+            });
           } else if (matName.includes('cartilage')) {
             contextKind = 'cartilage';
-          } else if (matName.includes('bone') || lname.includes('sternum') || lname.includes('atlas-c1')) {
-            contextKind = 'bone';
+            clonedMats.forEach((cm) => {
+              patchStaticTissueMaterial(cm, 'cartilage', this.sharedHyperreal, false);
+            });
           } else {
             contextKind = 'bone';
+            attachTissueAttributes(obj.geometry, null, obj.name);
+            clonedMats.forEach((cm) => {
+              patchStaticTissueMaterial(cm, 'bone', this.sharedHyperreal, true);
+            });
           }
         }
 
@@ -1796,23 +1874,38 @@ export class AnatomyViewportEngine {
         if (tmpCenter.x > 0.018) side = 'left';
         else if (tmpCenter.x < -0.018) side = 'right';
 
-        // Refine category visuals for bursae/tendons/cartilage
+        // Refine category visuals & bind histological multi-layer tissue optics for all 826 body.glb meshes
+        const xAxisSign = side === 'right' ? -1 : 1;
+        const axisHint: [number, number, number] | null = info.pullAxis
+          ? [info.pullAxis[0] * xAxisSign, info.pullAxis[1], info.pullAxis[2]]
+          : null;
+        attachTissueAttributes(obj.geometry, axisHint, obj.name || info.id);
+        obj.castShadow = info.category !== 'bursa';
+        obj.receiveShadow = true;
+
+        let tissueKind: TissueShaderKind = isBoneMat ? 'bone' : 'muscle-proced';
         if (info.category === 'cartilage') {
+          tissueKind = 'cartilage';
           clonedMats.forEach((cm) => {
             cm.color.set('#9ec5d8');
             cm.roughness = 0.42;
           });
         } else if (info.category === 'bursa') {
+          tissueKind = 'bursa';
           clonedMats.forEach((cm) => {
             cm.color.set('#60a5fa');
             cm.roughness = 0.35;
           });
         } else if (info.category === 'tendon') {
+          tissueKind = 'tendon';
           clonedMats.forEach((cm) => {
             cm.color.set('#d8cbb8');
-            cm.roughness = 0.48;
+            cm.roughness = 0.44;
           });
         }
+        clonedMats.forEach((cm) => {
+          patchStaticTissueMaterial(cm, tissueKind, this.sharedHyperreal, true);
+        });
 
         const uid = `full:${managed.length}:${obj.name}`;
         obj.userData.uid = uid;
@@ -2156,6 +2249,8 @@ export class AnatomyViewportEngine {
           mat.needsUpdate = true;
         }
       }
+      // Translucent X-ray layers let studio key light cast crisp shadows onto underlying bones
+      m.mesh.castShadow = !m.originalMaterials[0]?.transparent && m.item?.category !== 'bursa';
     }
     this.cachedKineAgonistMats = kineAgonistMats;
   }
@@ -2518,10 +2613,12 @@ export class AnatomyViewportEngine {
     this.orthoCamera.updateProjectionMatrix();
 
     this.renderer.setSize(width, height);
+    const dpr = this.renderer.getPixelRatio();
+    this.postProcessor.setSize(width * dpr, height * dpr);
     this.canvasRect = this.renderer.domElement.getBoundingClientRect();
     // Synchronously redraw after resize so WebGL backbuffer never flashes blank!
     if (!this.disposed) {
-      this.renderer.render(this.scene, this.activeCamera);
+      this.renderFrame();
     }
   }
 
@@ -2623,7 +2720,7 @@ export class AnatomyViewportEngine {
     }
 
     this.controls.update();
-    this.renderer.render(this.scene, this.activeCamera);
+    this.renderFrame();
   };
 
   public dispose() {
@@ -2657,9 +2754,11 @@ export class AnatomyViewportEngine {
     this.poseClipCache.clear();
     this.cachedKineAgonistMats = [];
 
+    this.postProcessor.dispose();
     this.dracoLoader.dispose();
     this.toonGradientTex.dispose();
-    this.envRT.dispose();
+    Object.values(this.envRTByAtmosphere).forEach((rt) => rt?.dispose());
+    this.envRTByAtmosphere = {};
     this.pmremGenerator.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

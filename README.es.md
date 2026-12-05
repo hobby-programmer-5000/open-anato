@@ -11,20 +11,21 @@ OpenAnato es una herramienta web de código abierto para el estudio de anatomía
 
 - **Aplicación web (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **Ejecución local sin servidor:** Descargue el repositorio y abra [`docs/index.html`](docs/index.html) en el navegador.
+- **Informe de Óptica Biomédica e Hiperrealismo:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
 
 ---
 
 ## 4 Modos de Estudio
 
-1. **Músculos PBR (`pbr-muscles`)**: 126 estructuras musculares (63 regiones anatómicas), origen, inserción y líneas de acción 3D, análisis de agonistas/sinergistas/antagonistas, cuestionario 3D y notas de estudio.
-2. **Disección Completa (`full-dissection`)**: 826 estructuras óseas, musculares, cartilaginosas y bursas con ocultación por capas (`H`), deshacer (`Z`), aislamiento (`I`) y cortes axiales/sagitales.
+1. **Músculos PBR (`pbr-muscles`)**: 126 estructuras musculares (63 regiones anatómicas), superficie cutánea SSS conmutable, origen, inserción y líneas de acción 3D, análisis de agonistas/sinergistas/antagonistas, cuestionario 3D y notas de estudio.
+2. **Disección Completa (`full-dissection`)**: 826 estructuras óseas, musculares, tendinosas, cartilaginosas y bursas con óptica histológica realista (estrías fasciculares, uniones miotendinosas y hueso cortical haversiano), ocultación por capas (`H`), deshacer (`Z`), aislamiento (`I`) y cortes axiales/sagitales.
 3. **Articulación y Músculos (`articulation`)**:
    - Skinning por cuaterniones duales en GPU de 64 huesos (Kavan et al., 2008) + 15 superficies de envoltura ósea al estilo OpenSim + columna articulada de 8 huesos.
    - 24 articulaciones / 74 DOF con rangos fisiológicos (AAOS/JOA), orden Euler ISB `XZY` para la cadera, ritmo escapulohumeral 2:1 y articulaciones individuales para los 5 dedos de manos y pies.
-   - Shader de aproximación analítica isovolumétrica del vientre muscular y mapa de tensión `%ΔL` en tiempo real.
+   - Shader isovolumétrico del vientre muscular acoplado con óptica tisular dinámica y mapa de tensión `%ΔL` en tiempo real.
    - Gizmos óseos 3D, 28 actuadores musculares, 20 poses predefinidas y guardado/carga de poses en JSON.
    - **Reproductor de mocap 74-DOF**: 5 capturas reales extraídas con NVIDIA `GEM-X` (SOMA-77) + 2 clips reentrenados con `CyclicMotion74VAE` + 5 ciclos biomecánicos integrados (12 en total) + arrastrar y soltar `.openanato-motion.json`.
-4. **Poses y Croquis (`pose-studio`)**: Maniquíes masculino/femenino CC0 con esqueleto, 241 clips de movimiento/pose, avance fotograma a fotograma, materiales de yeso/madera/cel/malla, iluminación de estudio, guías de composición y temporizador de croquis.
+4. **Poses y Croquis (`pose-studio`)**: Maniquíes masculino/femenino CC0 con esqueleto, 241 clips de movimiento/pose, avance fotograma a fotograma, materiales de **Piel Real (`skin` SSS multicapa)** / yeso / madera tallada / cel / malla, 3 atmósferas HDRI de estudio (`Clínica`, `Écorché`, `Luz Día`), guías de composición y temporizador de croquis.
 
 ---
 
@@ -38,6 +39,7 @@ OpenAnato es una herramienta web de código abierto para el estudio de anatomía
 | **Phase 4 — Puente Offline `file:///` y Compilación para Pages** | Empaquetado IIFE clásico, `fileProtocolBridge.ts`, decodificador Draco en hilo principal y 247 módulos de carga diferida (`docs/file-assets/`) para ejecución directa sin servidor y despliegue en GitHub Pages. |
 | **Phase 5 — Reproductor 74-DOF y Pipeline Colab GPU** | Interpolación Catmull-Rom a 60+ Hz, esquema `.openanato-motion.json`, [`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb) (Tracks 1–4) y [`colab/openanato_retarget.py`](colab/openanato_retarget.py). |
 | **Phase 6 — Captura NVIDIA `GEM-X`, Correcciones RLAIF y Reentrenamiento `CyclicMotion74VAE`** | Sustitución del orden `ZXY` de cadera (que sufría bloqueo de cardán a 90° en sentadilla) por el estándar ISB `XZY` (error `0.0°` en pruebas unitarias), calibración craneal SOMA-77 mediante `Head→HeadEnd` y continuidad suave de rotación humeral. Eliminación de los 6 clips defectuosos de `RTMW3D` y del VAE inicial; integración de **5 clips NVIDIA `GEM-X`** (Sentadilla, Peso muerto, Press militar, Dominadas, Remo inclinado) y **2 clips reentrenados `CyclicMotion74VAE`** (`loss 0.00488`, salto de bucle `≤ 1.2°`), verificados visualmente fotograma a fotograma en Chrome sobre `file:///`. |
+| **Phase 7 — Óptica Tisular Multicapa, HDRI Softbox de Estudio y GTAO Hiperrealista** | Implementación de shaders histológicos basados en constantes ópticas biomédicas ($n \approx 1.38\text{--}1.55$, `AnatomicalTissueShader.ts`) sobre las 826 mallas sin textura de `body.glb` con estrías fasciculares 3D sin UV, uniones miotendinosas de colágeno, brillo especular GGX húmedo del epimisio ($F_0 = 0.0272$), SSS de hemoglobina, hueso cortical/trabecular, cartílago hialino y SSS multicapa de `skin`. Integración de 3 entornos HDRI softbox (`AnatomicalStudioEnvironment.ts`), receptor de sombras `PCFSoftShadowMap` `2048×2048` y pipeline 4x MSAA `GTAOShader` + denoise de Poisson + AO carmesí multirrebote + mapeo tonal **Khronos PBR Neutral** (`AnatomicalPostProcessor.ts`), verificado con 30/30 pruebas unitarias y E2E WebGL 2.0 sin errores. |
 
 ---
 
@@ -62,8 +64,11 @@ npm run serve:docs   # Vista previa local de docs/ (http://127.0.0.1:4173)
 
 ---
 
-## Referencias
+## Referencias y Estándares
 
+- Jacques (2013), *Phys. Med. Biol.* 58(11), R37–R61 — Propiedades ópticas de tejidos biológicos (https://doi.org/10.1088/0031-9155/58/11/R37)
+- Bashkatov, Genina, & Tuchin (2011), *J. Innov. Opt. Health Sci.* 04(1), 9–38 — Propiedades ópticas de piel, tejido subcutáneo y músculo (https://doi.org/10.1142/S1793545811001319)
+- Donner & Jensen (2005), *ACM Trans. Graph.* 24(3), 1032–1039 · Jimenez et al. (2015), *Comput. Graph. Forum* 34(6), 188–197 — Dispersión subsuperficial multicapa (bibliografía completa de 18 artículos en [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md))
 - Kavan et al. (2008), *ACM Trans. Graph.* 27(4) — Dual Quaternion Skinning
 - Delp et al. (2007), *IEEE Trans. Biomed. Eng.* 54(11) — OpenSim
 - Rajagopal et al. (2016), *IEEE Trans. Biomed. Eng.* 63(10) — Full-Body Musculoskeletal Model

@@ -11,20 +11,21 @@ OpenAnato is an open-source browser-based 3D human anatomy, kinesiology, and fig
 
 - **Live Web App (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **Offline Local Launch:** Clone/download the repository and open [`docs/index.html`](docs/index.html) in any modern browser.
+- **Biomedical Optics & Hyperrealism Research Report:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
 
 ---
 
 ## Four Studio Modes
 
-1. **PBR Muscles (`pbr-muscles`)**: 126 musculoskeletal structures across 63 anatomical regions, origin/insertion markers, 3D lines of action, joint-motion agonist/synergist/antagonist analysis, interactive 3D quiz, and study notes.
-2. **Full Dissection (`full-dissection`)**: 826 skeletal, muscular, cartilaginous, and bursal structures with layer peeling (`H`), undo (`Z`), isolation (`I`), and axial/sagittal cross-section clipping.
+1. **PBR Muscles (`pbr-muscles`)**: 126 musculoskeletal structures across 63 anatomical regions, outer living-skin SSS toggle, origin/insertion markers, 3D lines of action, joint-motion agonist/synergist/antagonist analysis, interactive 3D quiz, and study notes.
+2. **Full Dissection (`full-dissection`)**: 826 skeletal, muscular, tendinous, cartilaginous, and bursal structures with histological tissue optics (striated fascicles, feathered myotendinous junctions, Haversian cortical bone), layer peeling (`H`), undo (`Z`), isolation (`I`), and axial/sagittal cross-section clipping.
 3. **Articulation Lab (`articulation`)**:
    - 64-bone GPU Dual-Quaternion Skinning (Kavan et al., 2008) + 15 OpenSim-style bone wrapping surfaces + 8-bone articulated spine chain.
    - 24 joints / 74 physiological DOFs (AAOS/JOA reference ROM), ISB-standard `XZY` hip kinematics, 2:1 scapulohumeral rhythm, and individual 5-finger / 5-toe joints.
-   - Analytical constant-volume belly bulge/thinning approximation shader and real-time `%ΔL` shortening/lengthening strain heatmap.
+   - Analytical constant-volume belly bulge/thinning coupled with dynamic tissue optics and real-time `%ΔL` shortening/lengthening strain heatmap.
    - Direct 3D bone gizmos, 28 muscle contraction actuators, 20 anatomical/figure-drawing presets, and custom pose JSON export/import.
    - **74-DOF Motion Timeline Player**: 5 real-video mocap clips extracted with NVIDIA `GEM-X` (SOMA-77) + 2 retrained `CyclicMotion74VAE` clips + 5 procedural biomechanics cycles (12 built-in) + drag-and-drop `.openanato-motion.json`.
-4. **Pose & Croquis (`pose-studio`)**: CC0 male/female rigged mannequins, 241 humanoid motion/pose clips, frame scrubbing, plaster/wood/cel/wireframe shaders, studio lighting controls, composition guides, and timed croquis drills.
+4. **Pose & Croquis (`pose-studio`)**: CC0 male/female rigged mannequins, 241 humanoid motion/pose clips, frame scrubbing, **Real Skin (`skin`) multi-layer SSS** / Carrara plaster / 3D carved wood / cel / wireframe shaders, 3 procedural studio softbox HDRI atmospheres (`Surgical`, `Écorché`, `Daylight`), composition guides, and timed croquis drills.
 
 ---
 
@@ -38,6 +39,7 @@ OpenAnato is an open-source browser-based 3D human anatomy, kinesiology, and fig
 | **Phase 4 — Zero-Server `file:///` Offline Bridge & Pages Build** | Configured classic IIFE bundling, `fileProtocolBridge.ts`, main-thread Draco decoding, and 247 lazy asset shims (`docs/file-assets/`) so `docs/index.html` opens directly over `file:///` as well as GitHub Pages. |
 | **Phase 5 — 74-DOF Motion Player & Colab GPU Pipeline** | Added Catmull-Rom 60+ Hz timeline interpolation, `.openanato-motion.json` format, [`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb) (Tracks 1–4: RTMW3D, NVIDIA Kimodo, NVIDIA GEM-X, PyTorch VAE), and [`colab/openanato_retarget.py`](colab/openanato_retarget.py). |
 | **Phase 6 — NVIDIA `GEM-X` Capture, Visual RLAIF Fixes & `CyclicMotion74VAE` Retraining** | Replaced `ZXY` hip kinematics (which caused gimbal lock at 90° deep squats) with ISB-standard `XZY` (`0.0°` round-trip unit test error), calibrated SOMA-77 cranium orientation via `Head→HeadEnd` + eye line, and added smooth shoulder axial-rotation continuity near elbow lockout. Discarded defective monocular `RTMW3D` clips and the initial VAE; embedded 5 verified **NVIDIA `GEM-X`** clips (Squat, Deadlift, Shoulder Press, Pull-Ups, Bent-Over Row) and 2 **retrained `CyclicMotion74VAE`** clips (`loss 0.00488`, loop seam `≤ 1.2°`), verified frame-by-frame in Chrome over `file:///`. |
+| **Phase 7 — Multi-Layer Tissue Optics, Studio Softbox HDRI & Depth GTAO Hyperrealism** | Implemented physically grounded histological shaders (`AnatomicalTissueShader.ts`, $n \approx 1.38\text{--}1.55$) across all 826 untextured `body.glb` meshes with UV-free 3D striated fascicles, feathered collagen myotendinous junctions, wet serous epimysium dual-lobe GGX specular ($F_0 = 0.0272$), RGB hemoglobin wrap SSS, Haversian cortical/trabecular bone, hyaline cartilage, and living `skin` SSS. Combined procedural 3-atmosphere softbox HDRI (`AnatomicalStudioEnvironment.ts`), `2048×2048` `PCFSoftShadowMap` floor shadow catcher, and disjoint 4x MSAA depth-reconstructed `GTAOShader` + Poisson denoise + multi-bounce crimson AO + **Khronos PBR Neutral** tone mapping (`AnatomicalPostProcessor.ts`), verified across 30/30 unit tests and zero-error Chrome WebGL 2.0 E2E. |
 
 ---
 
@@ -73,9 +75,17 @@ npm run serve:docs   # Preview docs/ locally (http://127.0.0.1:4173)
 
 ---
 
-## References
+## References & Standards
 
-- Kavan, L., Collins, S., Žára, J., & O'Sullivan, C. (2008). *Geometric Skinning with Approximate Dual Quaternion Blending*. ACM Transactions on Graphics, 27(4).
+- **Biological Tissue Optics, Subsurface Scattering & Microfacet Shading** (Full 18-paper bibliography: [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md))
+  - Jacques, S. L. (2013). *Optical properties of biological tissues: A review*. Physics in Medicine and Biology, 58(11), R37–R61. https://doi.org/10.1088/0031-9155/58/11/R37
+  - Bashkatov, A. N., Genina, E. A., & Tuchin, V. V. (2011). *Optical properties of skin, subcutaneous, and muscle tissues: A review*. Journal of Innovative Optical Health Sciences, 04(1), 9–38. https://doi.org/10.1142/S1793545811001319
+  - Bolin, F. P., Preuss, L. E., Taylor, R. C., & Ference, R. J. (1989). *Refractive index of some mammalian tissues using a fiber optic cladding method*. Applied Optics, 28(12), 2297–2303. https://doi.org/10.1364/AO.28.002297
+  - Donner, C., & Jensen, H. W. (2005). *Light diffusion in multi-layered translucent materials*. ACM Transactions on Graphics, 24(3), 1032–1039. https://doi.org/10.1145/1073204.1073308
+  - Jimenez, J., et al. (2015). *Separable subsurface scattering*. Computer Graphics Forum, 34(6), 188–197. https://doi.org/10.1111/cgf.12529
+  - Walter, B., Marschner, S. R., Li, H., & Torrance, K. E. (2007). *Microfacet models for refraction through rough surfaces*. Rendering Techniques (EGSR), 195–206. https://doi.org/10.2312/EGWR/EGSR07/195-206
+- **Skinning, Musculoskeletal Biomechanics & Joint Coordinate Systems**
+  - Kavan, L., Collins, S., Žára, J., & O'Sullivan, C. (2008). *Geometric Skinning with Approximate Dual Quaternion Blending*. ACM Transactions on Graphics, 27(4). https://doi.org/10.1145/1409625.1409627
 - Delp, S. L., et al. (2007). *OpenSim: Open-source software to create and analyze dynamic simulations of movement*. IEEE Transactions on Biomedical Engineering, 54(11), 1940–1950.
 - Rajagopal, A., et al. (2016). *Full-body musculoskeletal model for muscle-driven simulation of human gait*. IEEE Transactions on Biomedical Engineering, 63(10), 2068–2079.
 - Scheepers, F., Parent, R. E., Carlson, W. E., & May, S. F. (1997). *Anatomy-Based Modeling of the Human Musculature*. SIGGRAPH '97.

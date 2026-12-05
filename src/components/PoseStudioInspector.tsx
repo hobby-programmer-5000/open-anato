@@ -167,12 +167,12 @@ export const PoseStudioInspector: React.FC<PoseStudioInspectorProps> = React.mem
               <Contrast className="w-2.5 h-2.5" /> {t.btnGrayscale}
             </button>
           </div>
-          <div className="grid grid-cols-4 gap-1">
-            {(['plaster', 'wood', 'cel', 'wire'] as MannequinShader[]).map((k) => (
+          <div className="grid grid-cols-5 gap-1">
+            {(['skin', 'plaster', 'wood', 'cel', 'wire'] as MannequinShader[]).map((k) => (
               <button
                 key={k}
                 onClick={() => onShaderChange(k)}
-                className={`py-1.5 rounded-lg text-[11px] font-medium border transition ${
+                className={`py-1.5 px-0.5 rounded-lg text-[10px] font-medium border truncate transition ${
                   shader === k
                     ? 'bg-amber-500/20 text-amber-100 border-amber-500/50'
                     : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'

@@ -11,20 +11,21 @@ OpenAnato 是一款在浏览器中直接运行的开源 3D 人体解剖学、运
 
 - **在线体验 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **本地离线运行:** 下载仓库后直接用浏览器打开 [`docs/index.html`](docs/index.html)
+- **生物组织光学与超写实渲染研究报告:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
 
 ---
 
 ## 4 种工作室模式
 
-1. **PBR 肌肉 (`pbr-muscles`)**：126 个肌肉结构（63 个解剖区域）、起止点与 3D 拉力线显示、关节运动主动肌/协同肌/拮抗肌分析、3D 测验与学习笔记
-2. **全身骨骼与肌肉 (`full-dissection`)**：826 个骨骼、肌肉、软骨与滑液囊结构，支持逐层剥离（`H`）、恢复（`Z`）、孤立（`I`）及横断面/矢状面剖切
+1. **PBR 肌肉 (`pbr-muscles`)**：126 个肌肉结构（63 个解剖区域）、外层真实皮肤 SSS 开关、起止点与 3D 拉力线显示、关节运动主动肌/协同肌/拮抗肌分析、3D 测验与学习笔记
+2. **全身骨骼与肌肉 (`full-dissection`)**：826 个骨骼、肌肉、肌腱、软骨与滑液囊超写实组织学解剖（肌纤维纹理、肌腱移行部、哈弗斯皮质骨光学），支持逐层剥离（`H`）、恢复（`Z`）、孤立（`I`）及横断面/矢状面剖切
 3. **关节与肌肉操控 (`articulation`)**：
    - 64 骨骼 GPU 双四元数蒙皮（Kavan et al., 2008）+ 15 个 OpenSim 风格骨骼包裹曲面 + 8 节脊柱链
    - 24 个关节 / 74-DOF 生理活动度（AAOS/JOA 参考范围）、ISB 标准 `XZY` 髋关节欧拉顺序、2:1 肩肱节律、独立五指与五趾关节
-   - 解析等体积肌腹隆起/拉长近似着色器与实时 `%ΔL` 收缩·拉伸热力图
+   - 解析等体积肌腹隆起/拉长耦合组织光学着色器与实时 `%ΔL` 收缩·拉伸热力图
    - 3D 骨骼操纵轴、28 种肌肉收缩驱动、20 种解剖与速写姿势预设、自定义姿势 JSON 导出/导入
    - **74-DOF 动作时间轴播放器**：5 段 NVIDIA `GEM-X` 实拍动捕（SOMA-77）+ 2 段重训练 `CyclicMotion74VAE` 动作 + 5 段内置生物力学循环（共 12 段），支持拖放 `.openanato-motion.json`
-4. **姿势与速写 (`pose-studio`)**：CC0 男女绑定人偶、241 种人形动作/姿势、逐帧拖动、石膏/木偶/赛璐璐/线框材质、灯光预设、构图辅助线与限时速写训练
+4. **姿势与速写 (`pose-studio`)**：CC0 男女绑定人偶、241 种人形动作/姿势、逐帧拖动、**写实皮肤（`skin` 多层 SSS）** / 石膏 / 木偶 / 赛璐璐 / 线框材质、3 种柔光箱 HDRI 氛围（`临床写实` · `解剖雕像` · `自然光`）、构图辅助线与限时速写训练
 
 ---
 
@@ -38,6 +39,7 @@ OpenAnato 是一款在浏览器中直接运行的开源 3D 人体解剖学、运
 | **Phase 4 — 无服务器 `file:///` 离线桥接与 Pages 构建** | 通过经典 IIFE 打包、`fileProtocolBridge.ts`、主线程 Draco 解码与 247 个按需脚本资产（`docs/file-assets/`），实现 `docs/index.html` 直接离线双击与 GitHub Pages 双兼容。 |
 | **Phase 5 — 74-DOF 动作播放器与 Colab GPU 流程** | 实现 Catmull-Rom 60Hz+ 插值播放器、`.openanato-motion.json` 格式、[`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)（Track 1–4）及 [`colab/openanato_retarget.py`](colab/openanato_retarget.py)。 |
 | **Phase 6 — NVIDIA `GEM-X` 提取、目视 RLAIF 修复与 `CyclicMotion74VAE` 重训练** | 针对 Chrome 逐帧目视审查中发现的深蹲髋关节 `90°` 万向节死锁，将髋关节旋转顺序改为 ISB 标准 `XZY`（单元测试误差 `0.0°`），并修正 SOMA-77 `HeadEnd` 颅骨朝向与肘伸直时的连续肩旋转插值。移除存在畸变的单目 `RTMW3D` 6 段与旧版 `VAE`，内置 **NVIDIA `GEM-X` 5 段**（深蹲、硬拉、推举、引体向上、俯身划船）及在 Colab T4 GPU 上基于该数据重新训练的 **循环 1D-Conv `CyclicMotion74VAE` 2 段**（`loss 0.00488`，循环接缝 `≤ 1.2°`），并完成 Chrome `file:///` 全量视觉验证。 |
+| **Phase 7 — 多层生物组织光学 · 柔光箱 HDRI · 深度重建 GTAO 超写实渲染** | 基于生物医学光学常数（$n \approx 1.38\text{--}1.55$）实现多层组织着色器（`AnatomicalTissueShader.ts`），为 `body.glb` 全部 826 个无贴图网格赋予无 UV 三维肌纤维条纹、羽毛状肌腱移行部（MTJ）、湿润肌外膜双瓣 GGX 高光（$F_0 = 0.0272$）、血红蛋白次表面散射、哈弗斯皮质骨/松质骨、透明软骨及写实皮肤（`skin`）SSS；结合 3 种程序化柔光箱 HDRI（`AnatomicalStudioEnvironment.ts`）、`2048×2048` `PCFSoftShadowMap` 地面阴影捕手与 4x MSAA 单通道深度重建 `GTAOShader` + 泊松降噪 + 血红蛋白多次反弹 AO + **Khronos PBR Neutral** 色调映射（`AnatomicalPostProcessor.ts`），通过 30/30 单元测试与 Chrome WebGL 2.0 四大模式零错误 E2E 验证。 |
 
 ---
 
@@ -64,6 +66,9 @@ npm run serve:docs   # 本地预览 docs/ (http://127.0.0.1:4173)
 
 ## 参考文献与术语标准
 
+- Jacques (2013), *Phys. Med. Biol.* 58(11), R37–R61 — 生物组织光学特性综述 (https://doi.org/10.1088/0031-9155/58/11/R37)
+- Bashkatov, Genina, & Tuchin (2011), *J. Innov. Opt. Health Sci.* 04(1), 9–38 — 皮肤、皮下与肌肉组织光学特性 (https://doi.org/10.1142/S1793545811001319)
+- Donner & Jensen (2005), *ACM Trans. Graph.* 24(3), 1032–1039 · Jimenez et al. (2015), *Comput. Graph. Forum* 34(6), 188–197 — 多层次表面散射（完整 18 篇文献见 [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md)）
 - Kavan et al. (2008), *ACM Trans. Graph.* 27(4) — Dual Quaternion Skinning
 - Delp et al. (2007), *IEEE Trans. Biomed. Eng.* 54(11) — OpenSim
 - Rajagopal et al. (2016), *IEEE Trans. Biomed. Eng.* 63(10) — Full-Body Musculoskeletal Model

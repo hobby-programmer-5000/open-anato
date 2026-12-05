@@ -6,7 +6,9 @@ export type SideType = 'left' | 'right' | 'center';
 
 export type MannequinGender = 'male' | 'female';
 
-export type MannequinShader = 'plaster' | 'wood' | 'cel' | 'wire';
+export type MannequinShader = 'skin' | 'plaster' | 'wood' | 'cel' | 'wire';
+
+export type StudioAtmosphere = 'surgical' | 'museum' | 'daylight';
 
 export type PoseCategory =
   | '일상 · 스탠딩'

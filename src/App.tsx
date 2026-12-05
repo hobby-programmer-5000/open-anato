@@ -19,6 +19,7 @@ import {
   PoseItem,
   PoseTweaks,
   SceneItem,
+  StudioAtmosphere,
   StudioLighting,
   StudyNote,
 } from './types/anatomy';
@@ -292,7 +293,9 @@ export function App() {
   const [activePose, setActivePose] = useState<PoseItem>(initialPose);
   const [poseCategory, setPoseCategory] = useState<PoseCategory | 'ALL'>('ALL');
   const [mannequinGender, setMannequinGender] = useState<MannequinGender>('male');
-  const [mannequinShader, setMannequinShader] = useState<MannequinShader>('plaster');
+  const [mannequinShader, setMannequinShader] = useState<MannequinShader>('skin');
+  const [hyperrealEnabled, setHyperrealEnabled] = useState(true);
+  const [studioAtmosphere, setStudioAtmosphere] = useState<StudioAtmosphere>('surgical');
   const [poseMirrored, setPoseMirrored] = useState(false);
   const [showPoseSkeleton, setShowPoseSkeleton] = useState(true);
   const [posePlaying, setPosePlaying] = useState(false);
@@ -635,6 +638,15 @@ export function App() {
     setLoading({ active: true, progress: 10, status: '' });
     engineRef.current?.loadMode(mode);
   }, []);
+
+  // Sync Photorealistic Tissue Optics & Studio Atmosphere
+  useEffect(() => {
+    engineRef.current?.setHyperrealEnabled(hyperrealEnabled);
+  }, [hyperrealEnabled]);
+
+  useEffect(() => {
+    engineRef.current?.setStudioAtmosphere(studioAtmosphere);
+  }, [studioAtmosphere]);
 
   // Sync visual state to Three.js engine
   useEffect(() => {
@@ -1844,6 +1856,10 @@ export function App() {
           onAtlasModeChange={handleAtlasModeChange}
           onOpenAbout={() => setShowAboutModal(true)}
           structureCount={items.length}
+          hyperrealEnabled={hyperrealEnabled}
+          onToggleHyperreal={() => setHyperrealEnabled((v) => !v)}
+          studioAtmosphere={studioAtmosphere}
+          onStudioAtmosphereChange={setStudioAtmosphere}
         />
 
         {/* Middle Row */}

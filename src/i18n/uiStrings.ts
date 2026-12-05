@@ -1,4 +1,4 @@
-import { AnatomyCategory, GuideOverlayType, MannequinShader, PoseCategory, SideType } from '../types/anatomy';
+import { AnatomyCategory, GuideOverlayType, MannequinShader, PoseCategory, SideType, StudioAtmosphere } from '../types/anatomy';
 import { Lang } from './types';
 
 export interface ArticulationUiStrings {
@@ -284,6 +284,9 @@ export interface UiStrings {
   sideShort: Record<SideType, string>;
   categoryLabels: Record<AnatomyCategory, string>;
   shaderLabels: Record<MannequinShader, string>;
+  hyperrealLabel: string;
+  hyperrealToggleHint: string;
+  atmosphereLabels: Record<StudioAtmosphere, string>;
   guideLabels: Record<GuideOverlayType, string>;
   groupLabels: Record<string, string>;
   poseCategoryLabels: Record<PoseCategory, string>;
@@ -573,7 +576,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     sideLabels: { left: '왼쪽 (Left)', right: '오른쪽 (Right)', center: '정중 (Center)' },
     sideShort: { left: '좌', right: '우', center: '정중' },
     categoryLabels: { muscle: '근육', bone: '뼈', tendon: '힘줄', cartilage: '연골', bursa: '윤활낭', other: '구조' },
-    shaderLabels: { plaster: '석고상', wood: '목각', cel: '셀 명암', wire: '와이어' },
+    shaderLabels: { skin: '실사 피부', plaster: '석고상', wood: '목각', cel: '셀 명암', wire: '와이어' },
+    hyperrealLabel: '실사 광학',
+    hyperrealToggleHint: '다층 생체 조직 SSS · 습윤 근외막 클리어코트 · 깊이 GTAO · Khronos PBR Neutral 실사 렌더링 전환',
+    atmosphereLabels: { surgical: '임상 실사', museum: '에코르셰', daylight: '자연광' },
     guideLabels: { none: '가이드 없음', thirds: '3분할', heads: '8등신', diagonal: '대각선' },
     groupLabels: {
       가슴: '가슴',
@@ -914,7 +920,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     sideLabels: { left: 'Left', right: 'Right', center: 'Midline' },
     sideShort: { left: 'L', right: 'R', center: 'Mid' },
     categoryLabels: { muscle: 'Muscle', bone: 'Bone', tendon: 'Tendon', cartilage: 'Cartilage', bursa: 'Bursa', other: 'Structure' },
-    shaderLabels: { plaster: 'Plaster', wood: 'Wood', cel: 'Cel Toon', wire: 'Wire' },
+    shaderLabels: { skin: 'Real Skin', plaster: 'Plaster', wood: 'Wood', cel: 'Cel Toon', wire: 'Wire' },
+    hyperrealLabel: 'Photoreal',
+    hyperrealToggleHint: 'Toggle multi-layer tissue SSS, wet epimysium clearcoat, depth GTAO & Khronos PBR Neutral rendering',
+    atmosphereLabels: { surgical: 'Surgical', museum: 'Museum', daylight: 'Daylight' },
     guideLabels: { none: 'Off', thirds: 'Thirds', heads: '8-Heads', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Chest / Thorax',
@@ -1255,7 +1264,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     sideLabels: { left: '左（Left）', right: '右（Right）', center: '正中（Center）' },
     sideShort: { left: '左', right: '右', center: '正中' },
     categoryLabels: { muscle: '筋', bone: '骨', tendon: '腱', cartilage: '軟骨', bursa: '滑液包', other: '構造' },
-    shaderLabels: { plaster: '石膏像', wood: '木彫', cel: 'セル陰影', wire: 'ワイヤー' },
+    shaderLabels: { skin: '実写肌', plaster: '石膏像', wood: '木彫', cel: 'セル陰影', wire: 'ワイヤー' },
+    hyperrealLabel: '実写光学',
+    hyperrealToggleHint: '多層生体組織SSS・湿潤筋外膜クリアコート・深度GTAO・Khronos PBR Neutral実写描画切替',
+    atmosphereLabels: { surgical: '臨床実写', museum: '博物陰影', daylight: '自然光' },
     guideLabels: { none: 'なし', thirds: '三分割', heads: '8頭身', diagonal: '対角線' },
     groupLabels: {
       가슴: '胸部',
@@ -1596,7 +1608,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     sideLabels: { left: '左侧 (Left)', right: '右侧 (Right)', center: '正中 (Center)' },
     sideShort: { left: '左', right: '右', center: '中' },
     categoryLabels: { muscle: '肌肉', bone: '骨骼', tendon: '肌腱', cartilage: '软骨', bursa: '滑液囊', other: '结构' },
-    shaderLabels: { plaster: '石膏像', wood: '木偶', cel: '赛璐璐', wire: '线框' },
+    shaderLabels: { skin: '写实皮肤', plaster: '石膏像', wood: '木偶', cel: '赛璐璐', wire: '线框' },
+    hyperrealLabel: '写实光学',
+    hyperrealToggleHint: '切换多层生物组织SSS、湿润肌外膜清漆、深度GTAO与Khronos PBR Neutral写实渲染',
+    atmosphereLabels: { surgical: '临床写实', museum: '古典明暗', daylight: '自然日光' },
     guideLabels: { none: '关闭', thirds: '三分法', heads: '八头身', diagonal: '对角线' },
     groupLabels: {
       가슴: '胸部',
@@ -1937,7 +1952,10 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     sideLabels: { left: 'Izquierda (Left)', right: 'Derecha (Right)', center: 'Línea media' },
     sideShort: { left: 'Izq', right: 'Der', center: 'Med' },
     categoryLabels: { muscle: 'Músculo', bone: 'Hueso', tendon: 'Tendón', cartilage: 'Cartílago', bursa: 'Bolsa sinovial', other: 'Estructura' },
-    shaderLabels: { plaster: 'Yeso', wood: 'Madera', cel: 'Cel Toon', wire: 'Malla' },
+    shaderLabels: { skin: 'Piel Real', plaster: 'Yeso', wood: 'Madera', cel: 'Cel Toon', wire: 'Malla' },
+    hyperrealLabel: 'Fotorreal',
+    hyperrealToggleHint: 'Alternar SSS tisular multicapa, epimisio húmedo, GTAO y mapeo tonal Khronos PBR Neutral',
+    atmosphereLabels: { surgical: 'Clínico', museum: 'Museo', daylight: 'Luz Día' },
     guideLabels: { none: 'Sin guía', thirds: 'Tercios', heads: '8 cabezas', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Tórax y pecho',

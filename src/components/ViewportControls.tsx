@@ -33,6 +33,7 @@ import {
   AtlasMode,
   CameraPresetKey,
   OpenAnatoMotionClip,
+  StudioAtmosphere,
 } from '../types/anatomy';
 import { getLocalizedMotionName, getMotionDuration } from '../data/articulationMotions';
 import { POSES_DB } from '../data/posesDb';
@@ -71,8 +72,24 @@ interface ViewportControlsProps {
 }
 
 export const TopHeaderBar: React.FC<
-  Pick<ViewportControlsProps, 'lang' | 'onLangChange' | 'atlasMode' | 'onAtlasModeChange' | 'onOpenAbout' | 'structureCount'>
-> = React.memo(({ lang, onLangChange, atlasMode, onAtlasModeChange, onOpenAbout, structureCount }) => {
+  Pick<ViewportControlsProps, 'lang' | 'onLangChange' | 'atlasMode' | 'onAtlasModeChange' | 'onOpenAbout' | 'structureCount'> & {
+    hyperrealEnabled: boolean;
+    onToggleHyperreal: () => void;
+    studioAtmosphere: StudioAtmosphere;
+    onStudioAtmosphereChange: (atm: StudioAtmosphere) => void;
+  }
+> = React.memo(({
+  lang,
+  onLangChange,
+  atlasMode,
+  onAtlasModeChange,
+  onOpenAbout,
+  structureCount,
+  hyperrealEnabled,
+  onToggleHyperreal,
+  studioAtmosphere,
+  onStudioAtmosphereChange,
+}) => {
   const t = UI_STRINGS[lang];
   return (
     <header className="glass-panel h-14 px-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 pointer-events-auto overflow-x-auto max-w-full">
@@ -150,8 +167,40 @@ export const TopHeaderBar: React.FC<
         </button>
       </div>
 
-      {/* Right Controls: 5-Language Medical Switcher + Info */}
+      {/* Right Controls: Photoreal Optics & Studio Atmosphere + 5-Language Medical Switcher + Info */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center bg-slate-950/75 p-0.5 rounded-xl border border-slate-700/60 gap-0.5">
+          <button
+            onClick={onToggleHyperreal}
+            title={t.hyperrealToggleHint}
+            aria-pressed={hyperrealEnabled}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
+              hyperrealEnabled
+                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50 shadow-sm'
+                : 'text-slate-400 hover:text-slate-100 border border-transparent'
+            }`}
+          >
+            <Sparkles className="w-3 h-3 shrink-0" />
+            <span>{t.hyperrealLabel}</span>
+          </button>
+          <div className="hidden lg:flex items-center gap-0.5 pl-0.5 border-l border-slate-800">
+            {(['surgical', 'museum', 'daylight'] as StudioAtmosphere[]).map((atm) => (
+              <button
+                key={atm}
+                onClick={() => onStudioAtmosphereChange(atm)}
+                aria-pressed={studioAtmosphere === atm}
+                className={`px-1.5 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap transition ${
+                  studioAtmosphere === atm
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                    : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                }`}
+              >
+                {t.atmosphereLabels[atm]}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div
           className="flex items-center bg-slate-950/75 p-0.5 rounded-xl border border-slate-700/60"
           role="group"

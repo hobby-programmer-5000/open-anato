@@ -11,20 +11,21 @@ OpenAnato는 브라우저에서 별도 설치 없이 바로 실행되는 오픈�
 
 - **웹에서 바로 실행 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **오프라인 로컬 실행:** 저장소를 내려받은 뒤 [`docs/index.html`](docs/index.html)을 브라우저로 바로 열기
+- **생체 조직 광학 · 하이퍼리얼리즘 설계 보고서:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
 
 ---
 
 ## 4가지 스튜디오 모드
 
-1. **PBR 근육 (`pbr-muscles`)**: 126개 근육 구조(63개 양측/정중 영역) 탐색, 기시·정지·3D 작용선 시각화, 관절 동작별 주동·협동·길항근 분석, 3D 퀴즈, 학습 노트
-2. **전신 뼈·근육 (`full-dissection`)**: 826개 전신 골격·근육·연골·윤활낭 해부, 레이어 벗기기(`H`) 및 복원(`Z`), 가로·세로 단면 절단
+1. **PBR 근육 (`pbr-muscles`)**: 126개 근육 구조(63개 양측/정중 영역) 탐색, 다층 외피(`외형`) SSS 토글, 기시·정지·3D 작용선 시각화, 관절 동작별 주동·협동·길항근 분석, 3D 퀴즈, 학습 노트
+2. **전신 뼈·근육 (`full-dissection`)**: 826개 전신 골격·근육·힘줄·연골·윤활낭 실사 조직 해부(근섬유 미세결·근건이행부·하버스 피질골 광학), 레이어 벗기기(`H`) 및 복원(`Z`), 가로·세로 단면 절단
 3. **관절·근육 조종 (`articulation`)**:
    - 64-본 GPU Dual-Quaternion Skinning(Kavan et al., 2008) + OpenSim 방식 15개 뼈 감싸기 표면 + 8-본 척추 체인
    - 24개 관절 · 74-DOF 생리적 가동범위(AAOS/JOA 기준), ISB 표준 `XZY` 고관절 오일러 체계, 2:1 견갑상완리듬, 5개 손가락·5개 발가락 개별 관절
-   - 해석적 등체적(일정 부피) 근복 팽창·이완 근사 셰이더 및 실시간 `%ΔL` 단축/신장 히트맵
+   - 해석적 등체적(일정 부피) 근복 팽창·이완 연동 조직 광학 셰이더 및 실시간 `%ΔL` 단축/신장 히트맵
    - 3D 뼈 기즈모 직접 조작, 28종 근육 수축 구동, 20종 해부학·크로키 포즈 프리셋, 커스텀 포즈 JSON 저장/불러오기
    - **74-DOF 모션 타임라인 플레이어**: NVIDIA `GEM-X` 실사 모캡 5종 + 재학습 `CyclicMotion74VAE` 2종 + 기본 생체역학 모션 5종(총 12종) + `.openanato-motion.json` 드래그&드롭
-4. **포즈 · 크로키 (`pose-studio`)**: CC0 남·녀 리깅 마네킹, 241종 휴머노이드 모션/포즈, 프레임 스크럽, 조명·재질 프리셋, 구도 가이드, 크로키 타이머 드릴
+4. **포즈 · 크로키 (`pose-studio`)**: CC0 남·녀 리깅 마네킹, 241종 휴머노이드 모션/포즈, 프레임 스크럽, **실사 다층 피부(`실사 피부`)** · 카라라 석고(`석고상`) · 3D 목각(`목각`) · 셀 · 와이어 재질, 3종 스튜디오 소프트박스 HDRI(`임상 실사` · `에코르셰` · `자연광`), 구도 가이드, 크로키 타이머 드릴
 
 ---
 
@@ -38,6 +39,7 @@ OpenAnato는 브라우저에서 별도 설치 없이 바로 실행되는 오픈�
 | **Phase 4 — 무서버 `file:///` 오프라인 브리지 & Pages 빌드** | 클래식 IIFE 번들, `fileProtocolBridge.ts`, 메인스레드 Draco 디코더, 247개 지연 에셋(`docs/file-assets/`)을 구성해 서버 없이 `docs/index.html` 단독 실행 및 GitHub Pages 배포 동시 지원. |
 | **Phase 5 — 74-DOF 모션 플레이어 & Colab GPU 파이프라인** | Catmull-Rom 60Hz+ 보간 타임라인 플레이어, `.openanato-motion.json` 스키마, [`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)(Track 1~4: RTMW3D · NVIDIA Kimodo · NVIDIA GEM-X · PyTorch VAE) 및 [`colab/openanato_retarget.py`](colab/openanato_retarget.py) 구현. |
 | **Phase 6 — NVIDIA `GEM-X` 모캡 · RLAIF 결함 수정 · `CyclicMotion74VAE` 재학습** | Chrome 육안 검수에서 발견된 깊은 스쿼트 고관절 `90°` 짐벌락을 ISB 표준 `XZY`로 교체(단위 테스트 오차 `0.0°`), SOMA-77 `HeadEnd` 두개골 축 보정 및 팔 신전 시 연속 회전 보간 적용. 결함이 있던 단안 `RTMW3D` 6종과 기존 `VAE`를 폐기하고 **NVIDIA `GEM-X` 5종**(스쿼트·데드리프트·숄더 프레스·턱걸이 풀업·벤트오버 로우)과 이를 기반으로 Colab T4 GPU에서 재학습한 **원형합성곱 `CyclicMotion74VAE` 2종**(`loss 0.00488`, 루프 이음새 `≤ 1.2°`)을 내장해 전수 시각 검증 완료. |
+| **Phase 7 — 다층 생체 조직 광학 · 스튜디오 소프트박스 HDRI · 깊이 복원 GTAO 하이퍼리얼리즘** | 생체 광학 문헌($n \approx 1.38\text{--}1.55$) 기반 다층 조직 셰이더(`AnatomicalTissueShader.ts`)를 도입해 826개 무텍스처 해부 메쉬(`body.glb`) 전체에 UV 독립 3D 근섬유 미세결, 깃털형 근건이행부(MTJ) 콜라겐 전이, 습윤 근외막 이중 GGX 반사($F_0 = 0.0272$), 혈색소 랩 SSS, 하버스 피질골·해면골, 유리연골 광학 및 다층 실사 피부(`skin`) SSS를 구현. 절차적 3종 소프트박스 HDRI(`AnatomicalStudioEnvironment.ts`) + `2048×2048` `PCFSoftShadowMap` 바닥 섀도 캐처 + 4x MSAA 단일 패스 깊이 복원 `GTAOShader`·포아송 디노이즈·다중 반사 혈색소 AO·**Khronos PBR Neutral** 톤매핑(`AnatomicalPostProcessor.ts`)을 결합하여 30/30 단위 테스트 및 Chrome WebGL 2.0 4대 모드 전수 E2E 무오류 검증 완료. |
 
 ---
 
@@ -80,6 +82,13 @@ npm run serve:docs   # docs/ 로컬 미리보기 (http://127.0.0.1:4173)
 
 ## 참고 문헌 및 표준 (References)
 
+- **생체 조직 광학 · 다층 피하산란 · 미세면 렌더링** (상세 18편 전체 서지: [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md))
+  - Jacques, S. L. (2013). *Optical properties of biological tissues: A review*. Physics in Medicine and Biology, 58(11), R37–R61. https://doi.org/10.1088/0031-9155/58/11/R37
+  - Bashkatov, A. N., Genina, E. A., & Tuchin, V. V. (2011). *Optical properties of skin, subcutaneous, and muscle tissues: A review*. Journal of Innovative Optical Health Sciences, 04(1), 9–38. https://doi.org/10.1142/S1793545811001319
+  - Bolin, F. P., Preuss, L. E., Taylor, R. C., & Ference, R. J. (1989). *Refractive index of some mammalian tissues using a fiber optic cladding method*. Applied Optics, 28(12), 2297–2303. https://doi.org/10.1364/AO.28.002297
+  - Donner, C., & Jensen, H. W. (2005). *Light diffusion in multi-layered translucent materials*. ACM Transactions on Graphics, 24(3), 1032–1039. https://doi.org/10.1145/1073204.1073308
+  - Jimenez, J., et al. (2015). *Separable subsurface scattering*. Computer Graphics Forum, 34(6), 188–197. https://doi.org/10.1111/cgf.12529
+  - Walter, B., Marschner, S. R., Li, H., & Torrance, K. E. (2007). *Microfacet models for refraction through rough surfaces*. Rendering Techniques (EGSR), 195–206. https://doi.org/10.2312/EGWR/EGSR07/195-206
 - **스킨 변형 · 근골격 모델링 · 관절 좌표계**
   - Kavan, L., Collins, S., Žára, J., & O'Sullivan, C. (2008). *Geometric Skinning with Approximate Dual Quaternion Blending*. ACM Transactions on Graphics, 27(4).
   - Delp, S. L., et al. (2007). *OpenSim: Open-source software to create and analyze dynamic simulations of movement*. IEEE Transactions on Biomedical Engineering, 54(11), 1940–1950.

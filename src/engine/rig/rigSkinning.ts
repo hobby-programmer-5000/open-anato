@@ -13,6 +13,12 @@ import {
   WRAP_SLOT,
   type MuscleMaterialUniforms,
 } from '../AnatomicalMuscleShader';
+import {
+  attachTissueAttributes,
+  createSharedHyperrealUniforms,
+  patchStaticTissueMaterial,
+  type SharedHyperrealUniforms,
+} from '../AnatomicalTissueShader';
 import { SPINE_CHAIN_MILESTONES, smoothstep } from './rigBoneSpecs';
 import { classifyMuscleRig, classifyRigidBone } from './rigClassifier';
 import type {
@@ -26,7 +32,8 @@ import type {
 export function buildRiggedAnatomyMeshes(
   rawScene: THREE.Group,
   rigRoot: THREE.Group,
-  skeletonBundle: AnatomicalSkeletonBundle
+  skeletonBundle: AnatomicalSkeletonBundle,
+  sharedHyperreal: SharedHyperrealUniforms = createSharedHyperrealUniforms(true)
 ): RigSkinningResult {
   const { skeleton, bones, boneIndexMap, boneWorldRest } = skeletonBundle;
 
@@ -739,7 +746,9 @@ export function buildRiggedAnatomyMeshes(
       geo.setAttribute('aBulgeOut', new THREE.Float32BufferAttribute(bulgeOutArr, 4));
       geo.setAttribute('aBulgeSym', new THREE.Float32BufferAttribute(bulgeSymArr, 4));
     }
+    attachTissueAttributes(geo, isDeformingMesh ? tmpAxis : null, src.name || info.id);
 
+    const isSynovial = info.category === 'bursa' || (src.name || '').toLowerCase().includes('sheath');
     const shaderUniforms: MuscleMaterialUniforms[] = [];
     const clonedMats = rawMats.map((m) => {
       const cloned = m.clone() as THREE.MeshStandardMaterial;
@@ -750,18 +759,18 @@ export function buildRiggedAnatomyMeshes(
         } else {
           cloned.color.set('#e8e1d1');
           cloned.roughness = 0.56;
-          cloned.metalness = 0.04;
+          cloned.metalness = 0.03;
         }
       } else if (info.category === 'tendon') {
         cloned.color.set('#d8cbb8');
-        cloned.roughness = 0.48;
+        cloned.roughness = 0.44;
       } else if (info.category === 'bursa') {
         cloned.color.set('#60a5fa');
         cloned.roughness = 0.35;
       } else {
-        cloned.color.set('#b44444');
-        cloned.roughness = 0.52;
-        cloned.metalness = 0.06;
+        cloned.color.set('#a8383b');
+        cloned.roughness = 0.48;
+        cloned.metalness = 0.03;
       }
       if (isDeformingMesh) {
         const uRef = patchMuscleMaterialWithBiomechanicalDQS(
@@ -770,9 +779,21 @@ export function buildRiggedAnatomyMeshes(
           rigSpec.wrapA ?? WRAP_SLOT.NONE,
           rigSpec.wrapB ?? WRAP_SLOT.NONE,
           rigSpec.wrapStrength ?? 0.0,
-          Boolean(anchorPullOrigBone && anchorPullOrigLocal && anchorPullInsLocal)
+          Boolean(anchorPullOrigBone && anchorPullOrigLocal && anchorPullInsLocal),
+          info.category === 'tendon' ? 'tendon' : 'muscle-proced',
+          sharedHyperreal
         );
         shaderUniforms.push(uRef);
+      } else {
+        const rigidKind =
+          info.category === 'cartilage'
+            ? 'cartilage'
+            : info.category === 'bursa'
+            ? 'bursa'
+            : info.category === 'tendon'
+            ? 'tendon'
+            : 'bone';
+        patchStaticTissueMaterial(cloned, rigidKind, sharedHyperreal, true);
       }
       return cloned;
     });
@@ -780,6 +801,8 @@ export function buildRiggedAnatomyMeshes(
     const skinned = new THREE.SkinnedMesh(geo, Array.isArray(src.material) ? clonedMats : clonedMats[0]);
     skinned.name = src.name;
     skinned.frustumCulled = false; // dynamic skinned meshes move outside rest bounding sphere
+    skinned.castShadow = !isSynovial;
+    skinned.receiveShadow = true;
     skinned.bind(skeleton, new THREE.Matrix4());
     let restBoundingSphere: THREE.Sphere | undefined;
     if (treatAsRigidBone) {
@@ -793,8 +816,6 @@ export function buildRiggedAnatomyMeshes(
     skinned.userData.articulationInfoId = info.id;
     skinned.userData.articulationIsBone = treatAsRigidBone;
     meshContainer.add(skinned);
-
-    const isSynovial = info.category === 'bursa' || (src.name || '').toLowerCase().includes('sheath');
 
     riggedMeshes.push({
       mesh: skinned,
@@ -905,6 +926,7 @@ export function createApplyDisplayStyle(
 
         const strain = rm.lastStrain !== undefined ? rm.lastStrain : (strainByKey.get(rm.telemetryKey) ?? 0);
         const isXray = opts.displayMode === 'xray' && !isActuated;
+        rm.mesh.castShadow = !rm.isSynovial && !isXray;
 
         // Keep GPU isovolumetric contraction bulge + active voluntary contraction boost in sync with UI toggles & sliders
         if (rm.shaderUniforms.length > 0) {
