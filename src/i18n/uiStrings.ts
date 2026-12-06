@@ -1,4 +1,4 @@
-import { AnatomyCategory, GuideOverlayType, MannequinShader, PoseCategory, SideType, StudioAtmosphere } from '../types/anatomy';
+import { AnatomyCategory, CroquisBackdrop, GuideOverlayType, MannequinShader, PoseCategory, SideType, StudioAtmosphere } from '../types/anatomy';
 import { Lang } from './types';
 
 export interface ArticulationUiStrings {
@@ -287,6 +287,8 @@ export interface UiStrings {
   hyperrealLabel: string;
   hyperrealToggleHint: string;
   atmosphereLabels: Record<StudioAtmosphere, string>;
+  sectionBackdrop: string;
+  backdropLabels: Record<CroquisBackdrop, string>;
   guideLabels: Record<GuideOverlayType, string>;
   groupLabels: Record<string, string>;
   poseCategoryLabels: Record<PoseCategory, string>;
@@ -580,6 +582,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     hyperrealLabel: '실사 광학',
     hyperrealToggleHint: '다층 생체 조직 SSS · 습윤 근외막 클리어코트 · 깊이 GTAO · Khronos PBR Neutral 실사 렌더링 전환',
     atmosphereLabels: { surgical: '임상 실사', museum: '에코르셰', daylight: '자연광' },
+    sectionBackdrop: '배경 톤 (눈 보호)',
+    backdropLabels: { neutral: '중성 회색', paper: '미색지', charcoal: '차콜' },
     guideLabels: { none: '가이드 없음', thirds: '3분할', heads: '8등신', diagonal: '대각선' },
     groupLabels: {
       가슴: '가슴',
@@ -924,6 +928,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     hyperrealLabel: 'Photoreal',
     hyperrealToggleHint: 'Toggle multi-layer tissue SSS, wet epimysium clearcoat, depth GTAO & Khronos PBR Neutral rendering',
     atmosphereLabels: { surgical: 'Surgical', museum: 'Museum', daylight: 'Daylight' },
+    sectionBackdrop: 'Backdrop (Eye Comfort)',
+    backdropLabels: { neutral: 'Neutral N5', paper: 'Warm Paper', charcoal: 'Charcoal' },
     guideLabels: { none: 'Off', thirds: 'Thirds', heads: '8-Heads', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Chest / Thorax',
@@ -1268,6 +1274,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     hyperrealLabel: '実写光学',
     hyperrealToggleHint: '多層生体組織SSS・湿潤筋外膜クリアコート・深度GTAO・Khronos PBR Neutral実写描画切替',
     atmosphereLabels: { surgical: '臨床実写', museum: '博物陰影', daylight: '自然光' },
+    sectionBackdrop: '背景トーン（目の負担軽減）',
+    backdropLabels: { neutral: '中立グレー', paper: '画用紙', charcoal: 'チャコール' },
     guideLabels: { none: 'なし', thirds: '三分割', heads: '8頭身', diagonal: '対角線' },
     groupLabels: {
       가슴: '胸部',
@@ -1612,6 +1620,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     hyperrealLabel: '写实光学',
     hyperrealToggleHint: '切换多层生物组织SSS、湿润肌外膜清漆、深度GTAO与Khronos PBR Neutral写实渲染',
     atmosphereLabels: { surgical: '临床写实', museum: '古典明暗', daylight: '自然日光' },
+    sectionBackdrop: '背景色调（护眼）',
+    backdropLabels: { neutral: '中性灰 N5', paper: '素描纸', charcoal: '炭灰' },
     guideLabels: { none: '关闭', thirds: '三分法', heads: '八头身', diagonal: '对角线' },
     groupLabels: {
       가슴: '胸部',
@@ -1956,6 +1966,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     hyperrealLabel: 'Fotorreal',
     hyperrealToggleHint: 'Alternar SSS tisular multicapa, epimisio húmedo, GTAO y mapeo tonal Khronos PBR Neutral',
     atmosphereLabels: { surgical: 'Clínico', museum: 'Museo', daylight: 'Luz Día' },
+    sectionBackdrop: 'Fondo (Confort Visual)',
+    backdropLabels: { neutral: 'Gris N5', paper: 'Papel', charcoal: 'Carbón' },
     guideLabels: { none: 'Sin guía', thirds: 'Tercios', heads: '8 cabezas', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Tórax y pecho',

@@ -12,6 +12,7 @@ OpenAnato는 브라우저에서 별도 설치 없이 바로 실행되는 오픈�
 - **웹에서 바로 실행 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **오프라인 로컬 실행:** 저장소를 내려받은 뒤 [`docs/index.html`](docs/index.html)을 브라우저로 바로 열기
 - **생체 조직 광학 · 하이퍼리얼리즘 설계 보고서:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
+- **WebGL 2.0 최적화 · 크로키 시각 인체공학 보고서:** [`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md) · [`docs/optimization-report.html`](docs/optimization-report.html)
 
 ---
 
@@ -25,7 +26,7 @@ OpenAnato는 브라우저에서 별도 설치 없이 바로 실행되는 오픈�
    - 해석적 등체적(일정 부피) 근복 팽창·이완 연동 조직 광학 셰이더 및 실시간 `%ΔL` 단축/신장 히트맵
    - 3D 뼈 기즈모 직접 조작, 28종 근육 수축 구동, 20종 해부학·크로키 포즈 프리셋, 커스텀 포즈 JSON 저장/불러오기
    - **74-DOF 모션 타임라인 플레이어**: NVIDIA `GEM-X` 실사 모캡 5종 + 재학습 `CyclicMotion74VAE` 2종 + 기본 생체역학 모션 5종(총 12종) + `.openanato-motion.json` 드래그&드롭
-4. **포즈 · 크로키 (`pose-studio`)**: CC0 남·녀 리깅 마네킹, 241종 휴머노이드 모션/포즈, 프레임 스크럽, **실사 다층 피부(`실사 피부`)** · 카라라 석고(`석고상`) · 3D 목각(`목각`) · 셀 · 와이어 재질, 3종 스튜디오 소프트박스 HDRI(`임상 실사` · `에코르셰` · `자연광`), 구도 가이드, 크로키 타이머 드릴
+4. **포즈 · 크로키 (`pose-studio`)**: CC0 남·녀 리깅 마네킹, 241종 휴머노이드 모션/포즈, 프레임 스크럽, 눈부심을 억제한 **실사 피부(`skin`)** · 석고(`plaster`) · 목각(`wood`) · 셀 · 와이어 재질, **눈 보호 3종 배경(`중성 회색 N5` · `미색지` · `차콜`)**, 저채도 아틀리에 UI, 구도 가이드, 크로키 타이머 드릴
 
 ---
 
@@ -40,6 +41,7 @@ OpenAnato는 브라우저에서 별도 설치 없이 바로 실행되는 오픈�
 | **Phase 5 — 74-DOF 모션 플레이어 & Colab GPU 파이프라인** | Catmull-Rom 60Hz+ 보간 타임라인 플레이어, `.openanato-motion.json` 스키마, [`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)(Track 1~4: RTMW3D · NVIDIA Kimodo · NVIDIA GEM-X · PyTorch VAE) 및 [`colab/openanato_retarget.py`](colab/openanato_retarget.py) 구현. |
 | **Phase 6 — NVIDIA `GEM-X` 모캡 · RLAIF 결함 수정 · `CyclicMotion74VAE` 재학습** | Chrome 육안 검수에서 발견된 깊은 스쿼트 고관절 `90°` 짐벌락을 ISB 표준 `XZY`로 교체(단위 테스트 오차 `0.0°`), SOMA-77 `HeadEnd` 두개골 축 보정 및 팔 신전 시 연속 회전 보간 적용. 결함이 있던 단안 `RTMW3D` 6종과 기존 `VAE`를 폐기하고 **NVIDIA `GEM-X` 5종**(스쿼트·데드리프트·숄더 프레스·턱걸이 풀업·벤트오버 로우)과 이를 기반으로 Colab T4 GPU에서 재학습한 **원형합성곱 `CyclicMotion74VAE` 2종**(`loss 0.00488`, 루프 이음새 `≤ 1.2°`)을 내장해 전수 시각 검증 완료. |
 | **Phase 7 — 다층 생체 조직 광학 · 스튜디오 소프트박스 HDRI · 깊이 복원 GTAO 하이퍼리얼리즘** | 생체 광학 문헌($n \approx 1.38\text{--}1.55$) 기반 다층 조직 셰이더(`AnatomicalTissueShader.ts`)를 도입해 826개 무텍스처 해부 메쉬(`body.glb`) 전체에 UV 독립 3D 근섬유 미세결, 깃털형 근건이행부(MTJ) 콜라겐 전이, 습윤 근외막 이중 GGX 반사($F_0 = 0.0272$), 혈색소 랩 SSS, 하버스 피질골·해면골, 유리연골 광학 및 다층 실사 피부(`skin`) SSS를 구현. 절차적 3종 소프트박스 HDRI(`AnatomicalStudioEnvironment.ts`) + `2048×2048` `PCFSoftShadowMap` 바닥 섀도 캐처 + 4x MSAA 단일 패스 깊이 복원 `GTAOShader`·포아송 디노이즈·다중 반사 혈색소 AO·**Khronos PBR Neutral** 톤매핑(`AnatomicalPostProcessor.ts`)을 결합하여 30/30 단위 테스트 및 Chrome WebGL 2.0 4대 모드 전수 E2E 무오류 검증 완료. |
+| **Phase 8 — WebGL 2.0 수요 기반 최적화 · 눈 보호 크로키 아틀리에 개편** | 정지 화면 유휴 GPU 드로우콜을 0으로 줄이는 수요 기반 렌더링(`needsRender`)·탭 일시 정지, 카메라 회전 시 826메쉬 그림자 패스를 생략하는 그림자 맵 캐싱(`shadowMap.autoUpdate = false`), 2.4M px 동적 DPR 예산·0.60× 양방향 GTAO·공유 3D 노이즈 통합(`88 → 32` 해시 조회, `-64%`) 및 피킹 캐시를 도입. 크로키 모드에는 **중성 회색 N5 · 따뜻한 미색지 · 차콜 매트** 3종 저피로 배경, 선형 색공간 피부·석고·목각 알베도 보정, 저채도 웜스톤 UI 및 셰이더 내 Rec.709 흑백 명도를 적용해 32/32 단위 테스트 및 브라우저 E2E 무오류 검증 완료([`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md)). |
 
 ---
 

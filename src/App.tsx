@@ -7,6 +7,7 @@ import {
   ArticulationOptions,
   AtlasMode,
   CameraPresetKey,
+  CroquisBackdrop,
   CustomArticulationPose,
   GuideOverlayType,
   KinesiologyPreset,
@@ -212,9 +213,9 @@ const DEFAULT_TWEAKS: PoseTweaks = {
 };
 
 const DEFAULT_LIGHTING: StudioLighting = {
-  azimuth: 35,
-  elevation: 36,
-  contrast: 0.35,
+  azimuth: 42,
+  elevation: 38,
+  contrast: 0.42,
 };
 
 function loadSavedNotes(): StudyNote[] {
@@ -294,10 +295,11 @@ export function App() {
   const [poseCategory, setPoseCategory] = useState<PoseCategory | 'ALL'>('ALL');
   const [mannequinGender, setMannequinGender] = useState<MannequinGender>('male');
   const [mannequinShader, setMannequinShader] = useState<MannequinShader>('skin');
+  const [croquisBackdrop, setCroquisBackdrop] = useState<CroquisBackdrop>('neutral');
   const [hyperrealEnabled, setHyperrealEnabled] = useState(true);
   const [studioAtmosphere, setStudioAtmosphere] = useState<StudioAtmosphere>('surgical');
   const [poseMirrored, setPoseMirrored] = useState(false);
-  const [showPoseSkeleton, setShowPoseSkeleton] = useState(true);
+  const [showPoseSkeleton, setShowPoseSkeleton] = useState(false);
   const [posePlaying, setPosePlaying] = useState(false);
   const [poseNormTime, setPoseNormTime] = useState(initialPose.bestFrame);
   const [poseDuration, setPoseDuration] = useState(1.0);
@@ -647,6 +649,14 @@ export function App() {
   useEffect(() => {
     engineRef.current?.setStudioAtmosphere(studioAtmosphere);
   }, [studioAtmosphere]);
+
+  useEffect(() => {
+    engineRef.current?.setCroquisBackdrop(croquisBackdrop);
+  }, [croquisBackdrop]);
+
+  useEffect(() => {
+    engineRef.current?.setGrayscaleStudy(grayscaleStudy);
+  }, [grayscaleStudy]);
 
   // Sync visual state to Three.js engine
   useEffect(() => {
@@ -1634,9 +1644,22 @@ export function App() {
   const initialHoverX = Math.max(12, Math.min(hoverPosRef.current.x + 16, typeof window !== 'undefined' ? window.innerWidth - 285 : 600));
   const initialHoverY = Math.max(12, hoverPosRef.current.y - 44);
 
+  const viewportBgClass =
+    atlasMode === 'pose-studio'
+      ? `croquis-atelier croquis-viewport-${croquisBackdrop}`
+      : 'studio-viewport';
+  const guideStrokePrimary =
+    atlasMode === 'pose-studio' && croquisBackdrop === 'paper'
+      ? 'rgba(55, 65, 81, 0.30)'
+      : 'rgba(203, 213, 225, 0.28)';
+  const guideStrokeAccent =
+    atlasMode === 'pose-studio' && croquisBackdrop === 'paper'
+      ? 'rgba(136, 72, 62, 0.38)'
+      : 'rgba(200, 169, 110, 0.42)';
+
   return (
     <div
-      className="relative w-screen h-screen overflow-hidden studio-viewport select-none"
+      className={`relative w-screen h-screen overflow-hidden select-none transition-colors duration-300 ${viewportBgClass}`}
       onDragEnter={(e) => {
         if (Array.from(e.dataTransfer.types).includes('Files')) {
           e.preventDefault();
@@ -1666,14 +1689,14 @@ export function App() {
           </div>
         </div>
       )}
-      {/* Full-bleed 3D WebGL Viewport (optional grayscale value-study filter) */}
+      {/* Full-bleed 3D WebGL Viewport (hardware Rec.709 grayscale in post-processor; clean CSS fallback when Photoreal OFF) */}
       <div
         ref={viewportRef}
         className="absolute inset-0 w-full h-full transition-[filter] duration-200"
-        style={grayscaleStudy ? { filter: 'grayscale(1) contrast(1.14)' } : undefined}
+        style={grayscaleStudy && !hyperrealEnabled ? { filter: 'grayscale(1)' } : undefined}
       />
 
-      {/* 2D Art Composition Guide Overlay (Rule of Thirds / 8-Heads / Diagonal) */}
+      {/* 2D Art Composition Guide Overlay (low-glare adaptive contrast strokes) */}
       {guideOverlay !== 'none' && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
@@ -1681,12 +1704,12 @@ export function App() {
           viewBox="0 0 100 100"
         >
           {guideOverlay === 'thirds' && (
-            <g stroke="rgba(56, 189, 248, 0.35)" strokeWidth="0.18">
+            <g stroke={guideStrokePrimary} strokeWidth="0.16">
               <line x1="33.33" y1="0" x2="33.33" y2="100" />
               <line x1="66.66" y1="0" x2="66.66" y2="100" />
               <line x1="0" y1="33.33" x2="100" y2="33.33" />
               <line x1="0" y1="66.66" x2="100" y2="66.66" />
-              <line x1="50" y1="0" x2="50" y2="100" strokeDasharray="0.8 0.8" stroke="rgba(244, 63, 94, 0.3)" />
+              <line x1="50" y1="0" x2="50" y2="100" strokeDasharray="0.8 0.8" stroke={guideStrokeAccent} />
             </g>
           )}
           {guideOverlay === 'heads' && (
@@ -1700,23 +1723,23 @@ export function App() {
                       y1={y}
                       x2="66"
                       y2={y}
-                      stroke={idx === 0 || idx === 4 || idx === 8 ? 'rgba(244, 63, 94, 0.55)' : 'rgba(251, 191, 36, 0.35)'}
-                      strokeWidth={idx === 0 || idx === 4 || idx === 8 ? '0.24' : '0.15'}
+                      stroke={idx === 0 || idx === 4 || idx === 8 ? guideStrokeAccent : guideStrokePrimary}
+                      strokeWidth={idx === 0 || idx === 4 || idx === 8 ? '0.20' : '0.14'}
                       strokeDasharray={idx === 4 ? undefined : '0.8 0.6'}
                     />
                     {idx < 8 && (
-                      <text x="66.8" y={y + 5.3} fill="rgba(251, 191, 36, 0.7)" fontSize="1.6" fontFamily="monospace">
+                      <text x="66.8" y={y + 5.3} fill={guideStrokeAccent} fontSize="1.6" fontFamily="monospace">
                         {idx + 1}H
                       </text>
                     )}
                   </g>
                 );
               })}
-              <line x1="50" y1="10" x2="50" y2="90" stroke="rgba(16, 185, 129, 0.38)" strokeWidth="0.18" />
+              <line x1="50" y1="10" x2="50" y2="90" stroke={guideStrokePrimary} strokeWidth="0.16" />
             </g>
           )}
           {guideOverlay === 'diagonal' && (
-            <g stroke="rgba(167, 139, 250, 0.35)" strokeWidth="0.18">
+            <g stroke={guideStrokePrimary} strokeWidth="0.16">
               <line x1="0" y1="0" x2="100" y2="100" />
               <line x1="100" y1="0" x2="0" y2="100" />
               <line x1="50" y1="0" x2="50" y2="100" strokeDasharray="1 1" />
@@ -1789,26 +1812,26 @@ export function App() {
         </div>
       )}
 
-      {/* Floating Croquis Timer HUD */}
+      {/* Floating Croquis Timer HUD (calm non-blinking studio timer) */}
       {croquis.active && atlasMode === 'pose-studio' && (
-        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-30 glass-panel px-4 py-2 rounded-2xl shadow-2xl border border-emerald-500/40 flex items-center gap-3 pointer-events-auto">
-          <Timer className="w-4 h-4 text-emerald-400 animate-pulse" />
+        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-30 glass-panel px-4 py-2 rounded-2xl shadow-xl border border-stone-600/50 flex items-center gap-3 pointer-events-auto">
+          <Timer className="w-4 h-4 text-stone-300" />
           <div className="flex flex-col">
             <div className="flex items-center gap-2">
               <span
                 className={`text-lg font-bold font-mono-code leading-none ${
-                  croquis.remainingSec <= 10 ? 'text-rose-400' : 'text-white'
+                  croquis.remainingSec <= 10 ? 'text-amber-300' : 'text-stone-100'
                 }`}
               >
                 {formatClock(croquis.remainingSec)}
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 whitespace-nowrap">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-600/50 whitespace-nowrap">
                 {t.croquisDoneCount(croquis.completedCount)}
               </span>
             </div>
-            <div className="w-32 h-1 rounded-full bg-slate-800 overflow-hidden mt-1">
+            <div className="w-32 h-1 rounded-full bg-stone-800 overflow-hidden mt-1">
               <div
-                className="h-full bg-emerald-400 transition-all duration-500"
+                className="h-full bg-stone-300 transition-all duration-500"
                 style={{ width: `${(croquis.remainingSec / croquis.intervalSec) * 100}%` }}
               />
             </div>
@@ -1819,7 +1842,7 @@ export function App() {
               onClick={() => setCroquis((prev) => ({ ...prev, paused: !prev.paused }))}
               title={croquis.paused ? t.articulation.motionPlay : t.articulation.motionPause}
               aria-label={croquis.paused ? t.articulation.motionPlay : t.articulation.motionPause}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+              className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 transition"
             >
               {croquis.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             </button>
@@ -1830,7 +1853,7 @@ export function App() {
               }}
               title={t.btnRandomPose}
               aria-label={t.btnRandomPose}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+              className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 transition"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
@@ -1838,7 +1861,7 @@ export function App() {
               onClick={() => setCroquis((prev) => ({ ...prev, active: false }))}
               title={t.croquisStop}
               aria-label={t.croquisStop}
-              className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 transition"
+              className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 transition"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1883,6 +1906,8 @@ export function App() {
               onGenderChange={handleMannequinGender}
               shader={mannequinShader}
               onShaderChange={handleMannequinShader}
+              backdrop={croquisBackdrop}
+              onBackdropChange={setCroquisBackdrop}
               mirrored={poseMirrored}
               onToggleMirror={handleToggleMirror}
               showSkeleton={showPoseSkeleton}

@@ -3,6 +3,22 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { GTAOShader, generateMagicSquareNoise } from 'three/examples/jsm/shaders/GTAOShader.js';
 import { PoissonDenoiseShader, generatePdSamplePointInitializer } from 'three/examples/jsm/shaders/PoissonDenoiseShader.js';
 
+/**
+ * Computes an adaptive pixel ratio capped by both devicePixelRatio (<= 2) and a total
+ * framebuffer pixel budget (~2.4M px) so 4K/HiDPI monitors avoid MSAA + GTAO fill-rate stalls.
+ */
+export function computeOptimalPixelRatio(
+  devicePixelRatio: number,
+  cssWidth: number,
+  cssHeight: number,
+  maxPixelBudget = 2_400_000
+): number {
+  const safeDpr = Math.max(1, Math.min(Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1, 2));
+  const area = Math.max(1, cssWidth * cssHeight);
+  const budgetCap = Math.sqrt(Math.max(1, maxPixelBudget) / area);
+  return Math.max(1, Math.min(safeDpr, budgetCap));
+}
+
 const COMPOSITE_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -20,6 +36,7 @@ uniform sampler2D tColor;
 uniform sampler2D tAO;
 uniform sampler2D tDepth;
 uniform float uAoIntensity;
+uniform float uGrayscale;
 
 varying vec2 vUv;
 
@@ -48,7 +65,14 @@ void main() {
   vec3 bounceAlbedo = clamp(src.rgb / max(luma + 0.18, 0.25), vec3(0.05), vec3(0.92));
   vec3 multiBounceAO = ao / max(vec3(ao) + (1.0 - ao) * (1.0 - 0.56 * bounceAlbedo), vec3(1e-4));
 
-  gl_FragColor = vec4(src.rgb * multiBounceAO, src.a);
+  vec3 shaded = src.rgb * multiBounceAO;
+  if (uGrayscale > 0.01) {
+    // Zero-extra-pass Rec.709 perceptual luminance value study without harsh highlight clipping
+    float y709 = dot(shaded, vec3(0.2126, 0.7152, 0.0722));
+    shaded = mix(shaded, vec3(y709), uGrayscale);
+  }
+
+  gl_FragColor = vec4(shaded, src.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -112,9 +136,10 @@ export class AnatomicalPostProcessor {
     this.renderer = renderer;
     this.width = Math.max(1, Math.floor(pixelWidth));
     this.height = Math.max(1, Math.floor(pixelHeight));
-    // Render GTAO at 0.75x internal scale for silky 60fps on 826-mesh poses while bilateral denoise upsamples crisply
-    this.aoWidth = Math.max(1, Math.floor(this.width * 0.75));
-    this.aoHeight = Math.max(1, Math.floor(this.height * 0.75));
+    // Render GTAO + edge-preserving bilateral denoise at 0.60x internal scale (Paris & Durand 2009)
+    // Cuts AO fragment bandwidth by ~47% while depth-aware upsampling preserves crisp anatomical contours
+    this.aoWidth = Math.max(1, Math.floor(this.width * 0.60));
+    this.aoHeight = Math.max(1, Math.floor(this.height * 0.60));
 
     this.depthTexture = new THREE.DepthTexture(this.width, this.height);
     this.depthTexture.format = THREE.DepthFormat;
@@ -155,7 +180,7 @@ export class AnatomicalPostProcessor {
       defines: {
         ...GTAOShader.defines,
         PERSPECTIVE_CAMERA: 1,
-        SAMPLES: 12,
+        SAMPLES: 10,
         NORMAL_VECTOR_TYPE: 0,
         DEPTH_SWIZZLING: 'x',
         SCREEN_SPACE_RADIUS: 0,
@@ -181,8 +206,8 @@ export class AnatomicalPostProcessor {
     this.pdMat = new THREE.ShaderMaterial({
       defines: {
         ...PoissonDenoiseShader.defines,
-        SAMPLES: 12,
-        SAMPLE_VECTORS: generatePdSamplePointInitializer(12, 2, 2),
+        SAMPLES: 10,
+        SAMPLE_VECTORS: generatePdSamplePointInitializer(10, 2, 2),
         NORMAL_VECTOR_TYPE: 0,
         DEPTH_VALUE_SOURCE: 0,
       },
@@ -209,6 +234,7 @@ export class AnatomicalPostProcessor {
         tAO: { value: this.pdRT.texture },
         tDepth: { value: this.depthTexture },
         uAoIntensity: { value: 0.72 },
+        uGrayscale: { value: 0.0 },
       },
       vertexShader: COMPOSITE_VERT,
       fragmentShader: COMPOSITE_FRAG,
@@ -227,8 +253,8 @@ export class AnatomicalPostProcessor {
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
-    this.aoWidth = Math.max(1, Math.floor(w * 0.75));
-    this.aoHeight = Math.max(1, Math.floor(h * 0.75));
+    this.aoWidth = Math.max(1, Math.floor(w * 0.60));
+    this.aoHeight = Math.max(1, Math.floor(h * 0.60));
 
     this.sceneRT.setSize(w, h);
     this.gtaoRT.setSize(this.aoWidth, this.aoHeight);
@@ -239,6 +265,10 @@ export class AnatomicalPostProcessor {
 
   public setAoIntensity(intensity: number): void {
     this.compositeMat.uniforms.uAoIntensity.value = THREE.MathUtils.clamp(intensity, 0, 1.25);
+  }
+
+  public setGrayscale(enabled: boolean): void {
+    this.compositeMat.uniforms.uGrayscale.value = enabled ? 1.0 : 0.0;
   }
 
   public render(

@@ -179,6 +179,10 @@ float oaNoise3(vec3 p) {
   return mix(nxy0, nxy1, f.z);
 }
 
+float oaFbm2(vec3 p) {
+  return 0.62 * oaNoise3(p) + 0.38 * oaNoise3(p * 2.03 + vec3(13.7, 7.3, 19.1));
+}
+
 float oaFbm3(vec3 p) {
   float v = 0.0;
   float a = 0.5;
@@ -237,21 +241,28 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
       colorAndRoughnessChunk: /* glsl */ `
         float oaTendonMask = 0.0;
         float oaFascicleGroove = 0.0;
+        float oaSharedAlong = 0.0;
+        float oaSharedNoise = 0.0;
         float oaDiagDrive = clamp(max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b) * 1.85, 0.0, 1.0);
         if (uHyperreal > 0.01) {
           vec3 fAxis = normalize(length(vOaFiberAxis) > 0.1 ? vOaFiberAxis : vec3(0.0, 1.0, 0.0));
           float along = dot(vOaRestPos, fAxis);
           vec3 perp = vOaRestPos - fAxis * along;
+          oaSharedAlong = along;
+
+          // Shared 2-octave collagen & fascia noise (reused in normalPerturbChunk -> 64% fewer 3D hash lookups)
+          float fingerNoise = oaFbm2(perp * 88.0 + fAxis * (along * 11.0));
+          float coarseWarp = oaNoise3(perp * 48.0 + along * 6.0);
+          oaSharedNoise = fingerNoise;
 
           // Feathered collagen interdigitations at proximal origin (u -> 0) and distal insertion (u -> 1)
-          float fingerNoise = oaFbm3(perp * 95.0 + fAxis * (along * 12.0));
           float uCoord = vOaTissue.x;
           float distEnd = min(uCoord, 1.0 - uCoord);
           float mtjEdge = 0.085 + 0.075 * fingerNoise;
           oaTendonMask = (1.0 - smoothstep(0.018, mtjEdge, distEnd)) * (1.0 - 0.84 * oaDiagDrive);
 
           // Multi-scale muscle fascicle striation field (2.8mm primary bundles + 0.8mm perimysium fibers)
-          float primaryBundle = sin(dot(perp, vec3(185.0, 95.0, 185.0)) + oaNoise3(perp * 48.0 + along * 6.0) * 3.4);
+          float primaryBundle = sin(dot(perp, vec3(185.0, 95.0, 185.0)) + coarseWarp * 3.4);
           float microFibril = sin(dot(perp, vec3(620.0, 310.0, 620.0)) + fingerNoise * 4.5);
           oaFascicleGroove = (0.65 * primaryBundle + 0.35 * microFibril) * (1.0 - 0.55 * oaTendonMask);
 
@@ -262,7 +273,7 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
           vec3 perimysiumFilm = vec3(0.42, 0.11, 0.115);
           vec3 collagenTendon = vec3(0.74, 0.67, 0.56);
 
-          float fasciaStreak = smoothstep(0.62, 0.96, oaFbm3(perp * 68.0 + fAxis * (along * 9.0)));
+          float fasciaStreak = smoothstep(0.62, 0.96, 0.55 * fingerNoise + 0.45 * coarseWarp);
           vec3 bioMuscle = mix(deepCrimson, perimysiumFilm, fasciaStreak * 0.26);
           bioMuscle *= (0.91 + 0.09 * oaFascicleGroove);
           vec3 bioTissue = mix(bioMuscle, collagenTendon, oaTendonMask);
@@ -278,14 +289,12 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
           targetRough -= clamp(abs(vOaStrainBulge) * 0.12, 0.0, 0.06);
           roughnessFactor = mix(roughnessFactor, clamp(targetRough, 0.14, 0.72), uHyperreal);
 
-          vec3 fAxisN = normalize(length(vOaFiberAxis) > 0.1 ? vOaFiberAxis : vec3(0.0, 1.0, 0.0));
-          float alongN = dot(vOaRestPos, fAxisN);
-          vec3 perpN = vOaRestPos - fAxisN * alongN;
-          float hBundle = oaFbm3(perpN * 145.0 + fAxisN * (alongN * 14.0)) * 0.65
-                        + oaNoise3(perpN * 420.0 + fAxisN * (alongN * 28.0)) * 0.35;
-          float sarcomereRipple = sin(alongN * 260.0) * (0.12 + 0.24 * max(vOaStrainBulge, 0.0)) * (1.0 - oaTendonMask);
+          // Reuse shared fascicle groove + 1 fine 3D noise sample for Mikkelsen screen-space micro-bump
+          float fineGrain = oaNoise3(vOaRestPos * 320.0);
+          float hBundle = 0.52 * oaFascicleGroove + 0.28 * oaSharedNoise + 0.20 * fineGrain;
+          float sarcomereRipple = sin(oaSharedAlong * 260.0) * (0.12 + 0.24 * max(vOaStrainBulge, 0.0)) * (1.0 - oaTendonMask);
           float hTotal = (hBundle + sarcomereRipple) * mix(1.0, 0.42, oaTendonMask);
-          normal = oaPerturbNormalArb(-vViewPosition, normal, hTotal, 0.0022 * uHyperreal);
+          normal = oaPerturbNormalArb(-vViewPosition, normal, hTotal, 0.0021 * uHyperreal);
         }
       `,
       subsurfaceAndClearcoatChunk: /* glsl */ `
@@ -487,26 +496,27 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
     return {
       colorAndRoughnessChunk: /* glsl */ `
         if (uHyperreal > 0.01) {
-          // Subtle micro-vascular & melanin spatial variation across face, joints, and limbs
-          float microTone = oaFbm3(vOaRestPos * 18.0);
-          float poreMicro = oaNoise3(vOaRestPos * 260.0);
-          vec3 dermisWarm = vec3(0.68, 0.42, 0.33);
-          vec3 epidermisOlive = vec3(0.74, 0.52, 0.41);
-          vec3 bioSkin = mix(dermisWarm, epidermisOlive, microTone) * (0.96 + 0.06 * poreMicro);
+          // Physically calibrated smooth linear skin reflectance (Bashkatov et al., 2011; Jacques, 2013)
+          // Gentle spatial undertone variation without distracting orange-peel mottling at full-figure distance
+          float microTone = oaFbm2(vOaRestPos * 6.5);
+          float poreMicro = oaNoise3(vOaRestPos * 140.0);
+          vec3 dermisWarm = vec3(0.41, 0.27, 0.21);
+          vec3 epidermisNeutral = vec3(0.47, 0.33, 0.26);
+          vec3 bioSkin = mix(dermisWarm, epidermisNeutral, 0.35 + 0.45 * microTone) * (0.985 + 0.022 * poreMicro);
           diffuseColor.rgb = mix(diffuseColor.rgb, bioSkin, uHyperreal);
         }
       `,
       normalPerturbChunk: /* glsl */ `
         if (uHyperreal > 0.01) {
-          float poreField = oaNoise3(vOaRestPos * 340.0) * 0.65 + oaNoise3(vOaRestPos * 780.0) * 0.35;
-          roughnessFactor = mix(roughnessFactor, 0.41 + 0.06 * (1.0 - poreField), uHyperreal);
-          normal = oaPerturbNormalArb(-vViewPosition, normal, poreField, 0.00095 * uHyperreal);
+          float poreField = oaNoise3(vOaRestPos * 190.0);
+          roughnessFactor = mix(roughnessFactor, 0.50 + 0.04 * (1.0 - poreField), uHyperreal);
+          normal = oaPerturbNormalArb(-vViewPosition, normal, poreField, 0.00022 * uHyperreal);
         }
       `,
       subsurfaceAndClearcoatChunk: /* glsl */ `
         if (uHyperreal > 0.01) {
           // Multi-layered Pre-Integrated 3-channel RGB Dermal Hemoglobin Subsurface Scattering
-          // Red scatters widest (sigma_R > sigma_G > sigma_B), creating lifelike coral-red shadow terminators
+          // Subtle warm shadow terminator without sunburnt red cast or highlight clipping
           vec3 oaV = geometryViewDir;
           float oaNdotV = max(dot(oaMacroNormal, oaV), 1e-4);
           #if ( NUM_DIR_LIGHTS > 0 )
@@ -515,22 +525,22 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
               vec3 oaLCol = directionalLights[i].color;
               float nl = dot(geometryNormal, oaL);
               vec3 wrapRGB = vec3(
-                clamp((nl + 0.56) / 1.56, 0.0, 1.0),
-                clamp((nl + 0.24) / 1.24, 0.0, 1.0),
-                clamp((nl + 0.08) / 1.08, 0.0, 1.0)
+                clamp((nl + 0.44) / 1.44, 0.0, 1.0),
+                clamp((nl + 0.22) / 1.22, 0.0, 1.0),
+                clamp((nl + 0.09) / 1.09, 0.0, 1.0)
               );
               vec3 sssBand = max(vec3(0.0), wrapRGB - vec3(max(nl, 0.0)));
-              float translucencyRim = pow(clamp(dot(-oaL, oaV), 0.0, 1.0), 3.2) * pow(1.0 - oaNdotV, 2.4);
-              vec3 dermalScatter = sssBand * vec3(0.84, 0.26, 0.12) + vec3(0.78, 0.16, 0.07) * (translucencyRim * 0.36);
+              float translucencyRim = pow(clamp(dot(-oaL, oaV), 0.0, 1.0), 3.6) * pow(1.0 - oaNdotV, 2.8);
+              vec3 dermalScatter = sssBand * vec3(0.32, 0.12, 0.06) + vec3(0.34, 0.10, 0.05) * (translucencyRim * 0.18);
               reflectedLight.directDiffuse += oaLCol * diffuseColor.rgb * dermalScatter * uHyperreal;
 
-              // Sebaceous lipid secondary micro-specular lobe (n = 1.38 -> F0 = 0.0255)
+              // Soft matte-satin sebaceous lipid secondary specular lobe (n = 1.38 -> F0 = 0.0255)
               float fLipid = 0.0;
-              float specLipid = oaClearcoatGGX(oaMacroNormal, oaV, oaL, 0.19, 0.0255, fLipid);
-              reflectedLight.directSpecular += oaLCol * specLipid * max(dot(oaMacroNormal, oaL), 0.0) * (0.38 * uHyperreal);
+              float specLipid = oaClearcoatGGX(oaMacroNormal, oaV, oaL, 0.28, 0.0255, fLipid);
+              reflectedLight.directSpecular += oaLCol * specLipid * max(dot(oaMacroNormal, oaL), 0.0) * (0.16 * uHyperreal);
             }
           #endif
-          reflectedLight.indirectSpecular += vec3(pow(1.0 - oaNdotV, 4.5) * 0.032 * uHyperreal);
+          reflectedLight.indirectSpecular += vec3(pow(1.0 - oaNdotV, 4.8) * 0.016 * uHyperreal);
         }
       `,
     };
@@ -541,19 +551,20 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
       colorAndRoughnessChunk: /* glsl */ `
         if (uHyperreal > 0.01) {
           vec3 wp = vOaRestPos * 14.0;
-          float grainWarp = oaFbm3(wp * 0.85) * 2.4;
+          float grainWarp = oaFbm2(wp * 0.85) * 2.2;
           float rings = sin((length(wp.xz) * 7.5 + wp.y * 0.65 + grainWarp) * 3.14159);
           float ringMask = smoothstep(-0.55, 0.75, rings);
-          vec3 earlyWood = vec3(0.68, 0.45, 0.26);
-          vec3 lateWood = vec3(0.42, 0.24, 0.12);
+          // Warm matte artist's beech/walnut lay-figure wood in linear space
+          vec3 earlyWood = vec3(0.38, 0.24, 0.14);
+          vec3 lateWood = vec3(0.22, 0.13, 0.07);
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(lateWood, earlyWood, ringMask), uHyperreal);
         }
       `,
       normalPerturbChunk: /* glsl */ `
         if (uHyperreal > 0.01) {
-          float finePore = oaNoise3(vec3(vOaRestPos.x * 220.0, vOaRestPos.y * 42.0, vOaRestPos.z * 220.0));
-          roughnessFactor = mix(roughnessFactor, 0.42 + 0.12 * finePore, uHyperreal);
-          normal = oaPerturbNormalArb(-vViewPosition, normal, finePore, 0.0010 * uHyperreal);
+          float finePore = oaNoise3(vec3(vOaRestPos.x * 200.0, vOaRestPos.y * 40.0, vOaRestPos.z * 200.0));
+          roughnessFactor = mix(roughnessFactor, 0.50 + 0.12 * finePore, uHyperreal);
+          normal = oaPerturbNormalArb(-vViewPosition, normal, finePore, 0.00085 * uHyperreal);
         }
       `,
       subsurfaceAndClearcoatChunk: /* glsl */ `
@@ -564,8 +575,8 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
               vec3 oaL = directionalLights[i].direction;
               vec3 oaLCol = directionalLights[i].color;
               float fVarnish = 0.0;
-              float specVarnish = oaClearcoatGGX(oaMacroNormal, oaV, oaL, 0.22, 0.038, fVarnish);
-              reflectedLight.directSpecular += oaLCol * specVarnish * max(dot(oaMacroNormal, oaL), 0.0) * (0.34 * uHyperreal);
+              float specVarnish = oaClearcoatGGX(oaMacroNormal, oaV, oaL, 0.28, 0.032, fVarnish);
+              reflectedLight.directSpecular += oaLCol * specVarnish * max(dot(oaMacroNormal, oaL), 0.0) * (0.18 * uHyperreal);
             }
           #endif
         }
@@ -573,20 +584,20 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
     };
   }
 
-  // 'plaster': Carrara alabaster / sculptor's gypsum cast with subtle mineral micro-grain & soft marble SSS
+  // 'plaster': Calibrated warm sculptor's limestone/gypsum cast (linear 0.46-0.54 -> sRGB ~0.72-0.76, zero chalk glare)
   return {
     colorAndRoughnessChunk: /* glsl */ `
       if (uHyperreal > 0.01) {
-        float mineral = oaFbm3(vOaRestPos * 42.0);
-        vec3 gypsum = mix(vec3(0.84, 0.81, 0.76), vec3(0.90, 0.88, 0.84), mineral);
+        float mineral = oaFbm2(vOaRestPos * 38.0);
+        vec3 gypsum = mix(vec3(0.46, 0.44, 0.41), vec3(0.54, 0.52, 0.48), mineral);
         diffuseColor.rgb = mix(diffuseColor.rgb, gypsum, uHyperreal);
       }
     `,
     normalPerturbChunk: /* glsl */ `
       if (uHyperreal > 0.01) {
-        float grain = oaNoise3(vOaRestPos * 290.0);
-        roughnessFactor = mix(roughnessFactor, 0.68 + 0.08 * grain, uHyperreal);
-        normal = oaPerturbNormalArb(-vViewPosition, normal, grain, 0.00075 * uHyperreal);
+        float grain = oaNoise3(vOaRestPos * 260.0);
+        roughnessFactor = mix(roughnessFactor, 0.72 + 0.08 * grain, uHyperreal);
+        normal = oaPerturbNormalArb(-vViewPosition, normal, grain, 0.00065 * uHyperreal);
       }
     `,
     subsurfaceAndClearcoatChunk: /* glsl */ `
@@ -596,9 +607,9 @@ export function buildTissueFragmentChunks(kind: TissueShaderKind): {
             vec3 oaL = directionalLights[i].direction;
             vec3 oaLCol = directionalLights[i].color;
             float nl = dot(geometryNormal, oaL);
-            float wrapNL = clamp((nl + 0.28) / 1.28, 0.0, 1.0);
+            float wrapNL = clamp((nl + 0.26) / 1.26, 0.0, 1.0);
             float alabasterBand = max(0.0, wrapNL - max(nl, 0.0));
-            reflectedLight.directDiffuse += oaLCol * vec3(0.45, 0.42, 0.37) * alabasterBand * 0.26 * uHyperreal;
+            reflectedLight.directDiffuse += oaLCol * vec3(0.36, 0.34, 0.31) * alabasterBand * 0.18 * uHyperreal;
           }
         #endif
       }

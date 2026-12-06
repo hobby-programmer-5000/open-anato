@@ -12,6 +12,7 @@ OpenAnato は、ブラウザ上で動作するオープンソースの 3D 人体
 - **オンライン版 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **オフライン実行:** リポジトリを取得後、[`docs/index.html`](docs/index.html) をそのままブラウザで開くだけ
 - **生体組織光学・ハイパーリアリズム研究レポート:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
+- **WebGL 2.0 最適化・クロッキー視覚人間工学レポート:** [`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md) · [`docs/optimization-report.html`](docs/optimization-report.html)
 
 ---
 
@@ -39,7 +40,8 @@ OpenAnato は、ブラウザ上で動作するオープンソースの 3D 人体
 | **Phase 4 — サーバー不要 `file:///` オフライン実行・Pages ビルド** | IIFE バンドル、`fileProtocolBridge.ts`、メインスレッド Draco デコーダ、247個の遅延アセット（`docs/file-assets/`）により `docs/index.html` の単独起動と GitHub Pages 公開を両立。 |
 | **Phase 5 — 74-DOF モーションプレイヤー・Colab GPU パイプライン** | Catmull-Rom 60Hz+ 補間プレイヤー、`.openanato-motion.json` 仕様、[`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)（Track 1〜4）および [`colab/openanato_retarget.py`](colab/openanato_retarget.py) を実装。 |
 | **Phase 6 — NVIDIA `GEM-X` 抽出・目視 RLAIF 修正・`CyclicMotion74VAE` 再学習** | Chrome 目視検査で判明した深いスクワット時の股関節 `90°` ジンバルロックを ISB 標準 `XZY` へ変更（単体テスト誤差 `0.0°`）、SOMA-77 `HeadEnd` 頭蓋軸補正および肘伸展時の連続肩回旋補間を実装。不具合のあった単眼 `RTMW3D` 6種と旧 `VAE` を破棄し、**NVIDIA `GEM-X` 5種**（スクワット・デッドリフト・オーバーヘッドプレス・懸垂・ベントオーバーロウ）と Colab T4 GPU で再学習した **循環1D-Conv `CyclicMotion74VAE` 2種**（`loss 0.00488`、ループ段差 `≤ 1.2°`）を内蔵し Chrome `file:///` で全クリップ目視検証済み。 |
-| **Phase 7 — 多層生体組織光学・ソフトボックス HDRI・深度復元 GTAO ハイパーリアリズム** | 生体光学定数（$n \approx 1.38\text{--}1.55$）に基づく多層組織シェーダ（`AnatomicalTissueShader.ts`）を実装し、`body.glb` 全826メッシュに UV 非依存3D筋線維条理、羽毛状筋腱移行部（MTJ）、湿潤筋外膜2ローブ GGX 反射（$F_0 = 0.0272$）、ヘモグロビン SSS、ハバース皮質骨・海綿骨、硝子軟骨、実写肌（`skin`）SSS を導入。3種ソフトボックス HDRI（`AnatomicalStudioEnvironment.ts`）、`2048×2048` `PCFSoftShadowMap` 接地シャドウ、4x MSAA 単一パス深度復元 `GTAOShader`＋ポアソンデノイズ＋多重反射赤色 AO＋**Khronos PBR Neutral** トーンマッピング（`AnatomicalPostProcessor.ts`）を統合し、単体テスト30/30および Chrome WebGL 2.0 全4モード E2E 無エラー検証完了。 |
+| **Phase 7 — 多層生体組織光学・ソフトボックス HDRI・深度復元 GTAO ハイパーリアリズム** | 生体光学定数（$n \approx 1.38\text{--}1.55$）に基づく多層組織シェーダ（`AnatomicalTissueShader.ts`）を実装した。`body.glb` 全826メッシュに UV 非依存3D筋線維条理・羽毛状筋腱移行部（MTJ）・湿潤筋外膜2ローブ GGX 反射（$F_0 = 0.0272$）・ヘモグロビン SSS・ハバース皮質骨/海綿骨・硝子軟骨・実写肌（`skin`）SSS を導入。さらに3種ソフトボックス HDRI（`AnatomicalStudioEnvironment.ts`）、`2048×2048` `PCFSoftShadowMap` 接地シャドウ、4x MSAA 深度復元 `GTAOShader`＋ポアソンデノイズ＋**Khronos PBR Neutral**（`AnatomicalPostProcessor.ts`）を統合し、単体テスト30/30および Chrome WebGL 2.0 全4モード E2E 無エラー検証を完了。 |
+| **Phase 8 — WebGL 2.0 需要ベース最適化・目の負担を抑えたクロッキーアトリエ刷新** | 静止時の待機 GPU ドローコールを 0 に抑える需要ベース描画（`needsRender`）・非表示タブ一時停止、カメラ回転時のシャドウパスを省くシャドウキャッシュ（`shadowMap.autoUpdate = false`）、2.4M px 動的 DPR 予算、0.60× バイラテラル GTAO＋Rec.709 グレースケール統合、共有ノイズ最適化（`88 → 32` 参照、`-64%`）を実装。クロッキーモードには **中立グレー N5・画用紙・チャコール** の3種低刺激背景、線形アルベド補正、低彩度マット UI を導入し、32/32単体テストと Chrome E2E 無エラー検証完了（[`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md)）。 |
 
 ---
 

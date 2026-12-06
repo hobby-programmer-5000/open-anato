@@ -38,6 +38,19 @@
   background: radial-gradient(ellipse at 50% 38%, #1a2130 0%, #10151f 52%, #080b11 100%);
 }
 
+/* Eye-ergonomic Croquis Atelier backdrops (Munsell N5 neutral grey, warm toned paper, soft matte charcoal) */
+.croquis-viewport-neutral {
+  background: radial-gradient(ellipse at 50% 42%, #555960 0%, #44484f 56%, #353940 100%);
+}
+
+.croquis-viewport-paper {
+  background: radial-gradient(ellipse at 50% 42%, #d8d2c6 0%, #c9c2b5 58%, #b8b0a2 100%);
+}
+
+.croquis-viewport-charcoal {
+  background: radial-gradient(ellipse at 50% 42%, #2f3238 0%, #24272c 56%, #1a1d21 100%);
+}
+
 .glass-panel {
   background: rgba(13, 17, 26, 0.84);
   backdrop-filter: blur(16px);
@@ -45,11 +58,21 @@
   border: 1px solid rgba(148, 163, 184, 0.14);
 }
 
+.croquis-atelier .glass-panel {
+  background: rgba(28, 30, 34, 0.88);
+  border: 1px solid rgba(214, 211, 209, 0.14);
+}
+
 .glass-chip {
   background: rgba(15, 21, 33, 0.82);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.croquis-atelier .glass-chip {
+  background: rgba(30, 32, 36, 0.86);
+  border: 1px solid rgba(214, 211, 209, 0.16);
 }
 
 input[type='range'].anato-slider {
@@ -65,6 +88,10 @@ input[type='range'].anato-slider:focus-visible {
   box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.55);
 }
 
+.croquis-atelier input[type='range'].anato-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(214, 211, 209, 0.55);
+}
+
 input[type='range'].anato-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -75,6 +102,12 @@ input[type='range'].anato-slider::-webkit-slider-thumb {
   border: 2px solid #fff1f2;
   cursor: pointer;
   box-shadow: 0 0 8px rgba(244, 63, 94, 0.5);
+}
+
+.croquis-atelier input[type='range'].anato-slider::-webkit-slider-thumb {
+  background: #d6ccc2;
+  border: 2px solid #292524;
+  box-shadow: none;
 }
 
 input[type='range'].anato-slider::-moz-range-track {
@@ -91,6 +124,12 @@ input[type='range'].anato-slider::-moz-range-thumb {
   border: 2px solid #fff1f2;
   cursor: pointer;
   box-shadow: 0 0 8px rgba(244, 63, 94, 0.5);
+}
+
+.croquis-atelier input[type='range'].anato-slider::-moz-range-thumb {
+  background: #d6ccc2;
+  border: 2px solid #292524;
+  box-shadow: none;
 }
 
 button:focus-visible,

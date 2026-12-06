@@ -10,6 +10,8 @@ export type MannequinShader = 'skin' | 'plaster' | 'wood' | 'cel' | 'wire';
 
 export type StudioAtmosphere = 'surgical' | 'museum' | 'daylight';
 
+export type CroquisBackdrop = 'neutral' | 'paper' | 'charcoal';
+
 export type PoseCategory =
   | '일상 · 스탠딩'
   | '앉기 · 눕기 · 무릎'

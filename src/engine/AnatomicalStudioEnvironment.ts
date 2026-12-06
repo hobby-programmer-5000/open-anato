@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { StudioAtmosphere } from '../types/anatomy';
+import type { CroquisBackdrop, StudioAtmosphere } from '../types/anatomy';
+
+export type StudioFloorBackdrop = 'anatomy' | CroquisBackdrop;
 
 export interface AtmosphereLightPreset {
   hemiSky: number;
@@ -224,6 +226,10 @@ void main() {
 
 const PEDESTAL_FRAG = /* glsl */ `
 uniform float uHyperreal;
+uniform vec3 uBaseInner;
+uniform vec3 uBaseOuter;
+uniform float uContactStrength;
+uniform float uBaseAlpha;
 varying vec2 vLocalXZ;
 void main() {
   float r = length(vLocalXZ);
@@ -238,9 +244,9 @@ void main() {
   float centerContact = exp(-r * r * 5.2);
   float contactAO = clamp(max(contactL + contactR, centerContact * 0.85), 0.0, 1.0) * uHyperreal;
 
-  vec3 baseCol = mix(vec3(0.055, 0.075, 0.115), vec3(0.02, 0.028, 0.045), smoothstep(0.0, 0.95, r));
-  baseCol *= (1.0 - 0.62 * contactAO);
-  float alpha = outerFade * mix(0.46, 0.72, contactAO);
+  vec3 baseCol = mix(uBaseInner, uBaseOuter, smoothstep(0.0, 0.95, r));
+  baseCol *= (1.0 - uContactStrength * contactAO);
+  float alpha = outerFade * mix(uBaseAlpha, min(uBaseAlpha + 0.24, 0.78), contactAO);
   gl_FragColor = vec4(baseCol, alpha);
 }
 `;
@@ -249,6 +255,65 @@ export interface StudioFloorHandles {
   shadowCatcher: THREE.Mesh;
   shadowMat: THREE.ShadowMaterial;
   pedestalMat: THREE.ShaderMaterial;
+  innerRingMat: THREE.MeshBasicMaterial;
+  outerRingMat: THREE.MeshBasicMaterial;
+  tickMat: THREE.LineBasicMaterial;
+}
+
+export function setStudioFloorBackdrop(handles: StudioFloorHandles, mode: StudioFloorBackdrop): void {
+  if (mode === 'paper') {
+    handles.pedestalMat.uniforms.uBaseInner.value.setRGB(0.42, 0.39, 0.35);
+    handles.pedestalMat.uniforms.uBaseOuter.value.setRGB(0.55, 0.52, 0.47);
+    handles.pedestalMat.uniforms.uContactStrength.value = 0.42;
+    handles.pedestalMat.uniforms.uBaseAlpha.value = 0.16;
+    handles.shadowMat.color.setHex(0x2e2a25);
+    handles.shadowMat.opacity = 0.24;
+    handles.innerRingMat.color.setHex(0x8c8478);
+    handles.innerRingMat.opacity = 0.32;
+    handles.outerRingMat.color.setHex(0x9d9589);
+    handles.outerRingMat.opacity = 0.24;
+    handles.tickMat.color.setHex(0x9a6b5f);
+    handles.tickMat.opacity = 0.42;
+  } else if (mode === 'neutral') {
+    handles.pedestalMat.uniforms.uBaseInner.value.setRGB(0.095, 0.102, 0.112);
+    handles.pedestalMat.uniforms.uBaseOuter.value.setRGB(0.065, 0.070, 0.078);
+    handles.pedestalMat.uniforms.uContactStrength.value = 0.46;
+    handles.pedestalMat.uniforms.uBaseAlpha.value = 0.26;
+    handles.shadowMat.color.setHex(0x111317);
+    handles.shadowMat.opacity = 0.32;
+    handles.innerRingMat.color.setHex(0x7c828c);
+    handles.innerRingMat.opacity = 0.30;
+    handles.outerRingMat.color.setHex(0x646a74);
+    handles.outerRingMat.opacity = 0.24;
+    handles.tickMat.color.setHex(0xb38a7a);
+    handles.tickMat.opacity = 0.42;
+  } else if (mode === 'charcoal') {
+    handles.pedestalMat.uniforms.uBaseInner.value.setRGB(0.042, 0.045, 0.050);
+    handles.pedestalMat.uniforms.uBaseOuter.value.setRGB(0.022, 0.024, 0.028);
+    handles.pedestalMat.uniforms.uContactStrength.value = 0.54;
+    handles.pedestalMat.uniforms.uBaseAlpha.value = 0.38;
+    handles.shadowMat.color.setHex(0x07080a);
+    handles.shadowMat.opacity = 0.42;
+    handles.innerRingMat.color.setHex(0x525760);
+    handles.innerRingMat.opacity = 0.34;
+    handles.outerRingMat.color.setHex(0x3a3e45);
+    handles.outerRingMat.opacity = 0.28;
+    handles.tickMat.color.setHex(0xb87a7a);
+    handles.tickMat.opacity = 0.44;
+  } else {
+    // Default deep anatomical dark slate studio floor
+    handles.pedestalMat.uniforms.uBaseInner.value.setRGB(0.055, 0.075, 0.115);
+    handles.pedestalMat.uniforms.uBaseOuter.value.setRGB(0.02, 0.028, 0.045);
+    handles.pedestalMat.uniforms.uContactStrength.value = 0.62;
+    handles.pedestalMat.uniforms.uBaseAlpha.value = 0.46;
+    handles.shadowMat.color.setHex(0x02040a);
+    handles.innerRingMat.color.setHex(0x334155);
+    handles.innerRingMat.opacity = 0.42;
+    handles.outerRingMat.color.setHex(0x1e293b);
+    handles.outerRingMat.opacity = 0.38;
+    handles.tickMat.color.setHex(0xf43f5e);
+    handles.tickMat.opacity = 0.55;
+  }
 }
 
 export function populatePhotorealStudioFloor(floorGroup: THREE.Group): StudioFloorHandles {
@@ -259,6 +324,10 @@ export function populatePhotorealStudioFloor(floorGroup: THREE.Group): StudioFlo
     side: THREE.DoubleSide,
     uniforms: {
       uHyperreal: { value: 1.0 },
+      uBaseInner: { value: new THREE.Color(0.055, 0.075, 0.115) },
+      uBaseOuter: { value: new THREE.Color(0.02, 0.028, 0.045) },
+      uContactStrength: { value: 0.62 },
+      uBaseAlpha: { value: 0.46 },
     },
     vertexShader: PEDESTAL_VERT,
     fragmentShader: PEDESTAL_FRAG,
@@ -287,32 +356,28 @@ export function populatePhotorealStudioFloor(floorGroup: THREE.Group): StudioFlo
   // Precision anatomical scale rings
   const innerRingGeo = new THREE.RingGeometry(0.45, 0.458, 72);
   innerRingGeo.rotateX(-Math.PI / 2);
-  const innerRing = new THREE.Mesh(
-    innerRingGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x334155,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
+  const innerRingMat = new THREE.MeshBasicMaterial({
+    color: 0x334155,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
   innerRing.position.y = 0.002;
   innerRing.renderOrder = -2;
   floorGroup.add(innerRing);
 
   const outerRingGeo = new THREE.RingGeometry(0.88, 0.888, 96);
   outerRingGeo.rotateX(-Math.PI / 2);
-  const outerRing = new THREE.Mesh(
-    outerRingGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x1e293b,
-      transparent: true,
-      opacity: 0.38,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
+  const outerRingMat = new THREE.MeshBasicMaterial({
+    color: 0x1e293b,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
   outerRing.position.y = 0.0015;
   outerRing.renderOrder = -2;
   floorGroup.add(outerRing);
@@ -322,12 +387,10 @@ export function populatePhotorealStudioFloor(floorGroup: THREE.Group): StudioFlo
     new THREE.Vector3(0, 0.003, 0.48),
     new THREE.Vector3(0, 0.003, 0.85),
   ]);
-  const tick = new THREE.Line(
-    tickGeo,
-    new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.55, depthWrite: false })
-  );
+  const tickMat = new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.55, depthWrite: false });
+  const tick = new THREE.Line(tickGeo, tickMat);
   tick.renderOrder = -1;
   floorGroup.add(tick);
 
-  return { shadowCatcher, shadowMat, pedestalMat };
+  return { shadowCatcher, shadowMat, pedestalMat, innerRingMat, outerRingMat, tickMat };
 }

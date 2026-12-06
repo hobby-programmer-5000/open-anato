@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenAnato WebGL 2.0 최적화 및 크로키 시각 인체공학 보고서</title>
+  <style>
+    :root {
+      --paper: #F8FAFC;
+      --surface: #EFF4F9;
+      --ink: #0F172A;
+      --ink-body: #1E293B;
+      --ink-muted: #334155;
+      --rule: #CBD5E1;
+      --accent-crimson: #881337;
+      --accent-cobalt: #0C4A6E;
+      --accent-emerald: #065F46;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 16px;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 56px 28px 88px;
+    }
+
+    .kicker {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent-cobalt);
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.22;
+      letter-spacing: -0.025em;
+      margin: 0 0 18px;
+      color: var(--ink);
+    }
+
+    .lead {
+      font-size: 18px;
+      color: var(--ink-body);
+      max-width: 820px;
+      margin: 0 0 36px;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      padding: 18px 0;
+      border-top: 2px solid var(--ink);
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 44px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .meta-strip strong { color: var(--ink); }
+
+    h2 {
+      font-size: 24px;
+      line-height: 1.3;
+      margin: 52px 0 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--rule);
+      color: var(--ink);
+    }
+
+    h3 {
+      font-size: 18px;
+      margin: 28px 0 10px;
+      color: var(--accent-cobalt);
+    }
+
+    p {
+      margin: 0 0 16px;
+      color: var(--ink-body);
+      max-width: 860px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 18px;
+      margin: 28px 0 36px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-top: 3px solid var(--accent-cobalt);
+      padding: 18px 20px;
+    }
+
+    .kpi-card.ergo { border-top-color: var(--accent-emerald); }
+    .kpi-card.gpu { border-top-color: var(--accent-crimson); }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1.15;
+      margin-bottom: 6px;
+    }
+
+    .kpi-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .kpi-sub {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 24px 0 32px;
+      font-size: 14px;
+    }
+
+    th {
+      text-align: left;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 700;
+      padding: 12px 14px;
+      border-top: 2px solid var(--ink);
+      border-bottom: 1px solid var(--ink);
+    }
+
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--rule);
+      color: var(--ink-body);
+      vertical-align: top;
+    }
+
+    code {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      background: var(--surface);
+      color: var(--ink);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    figure {
+      margin: 32px 0 38px;
+      padding: 20px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+    }
+
+    figure svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    figcaption {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .ref-list {
+      padding-left: 22px;
+      font-size: 14px;
+      color: var(--ink-body);
+    }
+
+    .ref-list li {
+      margin-bottom: 10px;
+    }
+
+    a {
+      color: var(--accent-cobalt);
+      text-decoration: underline;
+    }
+
+    a:hover {
+      color: var(--accent-crimson);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="kicker">OpenAnato Phase 8 · Performance &amp; Visual Ergonomics Engineering</div>
+    <h1>OpenAnato WebGL 2.0 최적화 및 크로키 시각 인체공학 보고서</h1>
+    <p class="lead">
+      826개 해부 메쉬와 4패스 깊이 기반 GTAO 파이프라인의 GPU·CPU 낭비를 제거하고, 장시간 크로키 학습 시 눈부심과 명도 착시를 일으키는 암흑 배경·과노출 알베도·네온 UI를 시각 인체공학 기준으로 재설계한 기술 보고서입니다.
+    </p>
+
+    <div class="meta-strip">
+      <div><strong>대상 시스템:</strong> OpenAnato WebGL 2.0 / Three.js r176</div>
+      <div><strong>핵심 영역:</strong> Demand Rendering · Shadow Cache · 0.60× Bilateral GTAO · Munsell N5 크로키 아틀리에</div>
+      <div><strong>문헌 검증:</strong> 11편 1차 학술 논문 Crossref DOI 대조 완료</div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card gpu">
+        <div class="kpi-value">0 calls/s</div>
+        <div class="kpi-label">정적 학습 유휴 GPU 드로우콜</div>
+        <p class="kpi-sub">수요 기반 렌더링(<code>needsRender</code>) 및 백그라운드 탭 일시 정지</p>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-value">-50%</div>
+        <div class="kpi-label">카메라 회전 시 드로우콜 절감</div>
+        <p class="kpi-sub"><code>shadowMap.autoUpdate = false</code>로 826메쉬 그림자 패스 캐싱</p>
+      </div>
+      <div class="kpi-card gpu">
+        <div class="kpi-value">-64%</div>
+        <div class="kpi-label">근육 프래그먼트 3D 노이즈 연산</div>
+        <p class="kpi-sub">88회 해시 조회를 32회로 통합하고 후처리 0.60× 양방향 업샘플링 적용</p>
+      </div>
+      <div class="kpi-card ergo">
+        <div class="kpi-value">~2.8 : 1</div>
+        <div class="kpi-label">크로키 피사체-배경 휘도비</div>
+        <p class="kpi-sub">Munsell N5 중성 회색 기본 배경과 선형 알베도 보정으로 눈부심 해소</p>
+      </div>
+    </div>
+
+    <h2>1. WebGL 2.0 · Three.js 병목 해부 및 최적화 아키텍처</h2>
+    <p>
+      Phase 7 실사 파이프라인은 시각 품질을 끌어올렸으나, 정지 화면에서도 초당 60회 전체 씬과 2048×2048 PCF 그림자 맵(<a href="https://doi.org/10.1145/37401.37435">Reeves et al., 1987</a>), 그리고 0.75× 해상도의 12샘플 GTAO·포아송 양방향 필터(<a href="https://doi.org/10.1007/s11263-007-0110-8">Paris &amp; Durand, 2009</a>)를 반복 실행했다. Phase 8에서는 화질 저하 없이 불필요한 패스를 원천 차단하는 5단계 최적화를 적용한다.
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 1060 270" role="img" aria-label="Phase 7 대비 Phase 8 프레임 워크로드 절감 비교 차트">
+        <rect x="0" y="0" width="1060" height="270" fill="#EFF4F9" />
+        <text x="28" y="34" font-size="15" font-weight="700" fill="#0F172A">Figure 1. OpenAnato 프레임당 GPU 워크로드 비교 (Phase 7 vs Phase 8)</text>
+
+        <text x="28" y="78" font-size="13" font-weight="700" fill="#0F172A">유휴 정지 상태 드로우콜</text>
+        <rect x="240" y="60" width="480" height="22" fill="#881337" />
+        <text x="732" y="76" font-size="12" font-weight="700" fill="#881337">Phase 7: 1,652 calls/f</text>
+        <rect x="240" y="86" width="8" height="22" fill="#065F46" />
+        <text x="260" y="102" font-size="12" font-weight="700" fill="#065F46">Phase 8: 0 calls/f (Demand Render)</text>
+
+        <text x="28" y="148" font-size="13" font-weight="700" fill="#0F172A">카메라 회전 시 드로우콜</text>
+        <rect x="240" y="130" width="480" height="22" fill="#881337" />
+        <text x="732" y="146" font-size="12" font-weight="700" fill="#881337">Phase 7: 1,652 calls/f</text>
+        <rect x="240" y="156" width="240" height="22" fill="#0C4A6E" />
+        <text x="492" y="172" font-size="12" font-weight="700" fill="#0C4A6E">Phase 8: 826 calls/f (Shadow Cached)</text>
+
+        <text x="28" y="218" font-size="13" font-weight="700" fill="#0F172A">근육 픽셀 3D 노이즈 조회</text>
+        <rect x="240" y="200" width="440" height="22" fill="#881337" />
+        <text x="692" y="216" font-size="12" font-weight="700" fill="#881337">Phase 7: 88 lookups</text>
+        <rect x="240" y="226" width="160" height="22" fill="#065F46" />
+        <text x="412" y="242" font-size="12" font-weight="700" fill="#065F46">Phase 8: 32 lookups (-64%)</text>
+      </svg>
+      <figcaption>그림 1. <code>full-dissection</code> 826개 해부 메쉬 기준 Phase 7 상시 루프 대비 Phase 8 수요 기반 렌더링·그림자 캐싱·공유 노이즈 통합 효과.</figcaption>
+    </figure>
+
+    <table>
+      <thead>
+        <tr>
+          <th>최적화 계층</th>
+          <th>구현 모듈</th>
+          <th>핵심 변경 사항</th>
+          <th>예상 성능 및 자원 효과</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Demand Rendering</strong></td>
+          <td><code>AnatomyViewportEngine.ts</code></td>
+          <td><code>needsRender</code> 더티 플래그, Orbit/Transform 변경 이벤트 구독, <code>document.hidden</code> 일시 정지</td>
+          <td>정적 해부 판독 및 크로키 대기 시 유휴 GPU 점유율 0% 근접</td>
+        </tr>
+        <tr>
+          <td><strong>Dirty Shadow Cache</strong></td>
+          <td><code>AnatomyViewportEngine.ts</code></td>
+          <td><code>shadowMap.autoUpdate = false</code>, 지오메트리·광원·단면 변경 시에만 <code>markShadowDirty()</code></td>
+          <td>카메라 회전·줌·호버 중 2048×2048 그림자 패스 100% 생략</td>
+        </tr>
+        <tr>
+          <td><strong>Bilateral 0.60× GTAO + Rec.709</strong></td>
+          <td><code>AnatomicalPostProcessor.ts</code></td>
+          <td>픽셀 예산 2.4M px 동적 DPR 상한, 0.60× 10샘플 양방향 GTAO, 합성 셰이더 내 <code>uGrayscale</code> 통합</td>
+          <td>후처리 픽셀 대역폭 약 47% 절감 및 CSS 필터 컴포지터 복사 제거</td>
+        </tr>
+        <tr>
+          <td><strong>Shared Noise Micro-Bump</strong></td>
+          <td><code>AnatomicalTissueShader.ts</code></td>
+          <td>2옥타브 <code>oaFbm2</code> 축소 및 <code>color_fragment</code> 근다발 필드를 화면 공간 범프(<a href="https://doi.org/10.1080/2151237X.2010.10390651">Mikkelsen, 2010</a>)에 공유</td>
+          <td>근육 프래그먼트 ALU 약 64% 절감 및 원거리 모아레 억제</td>
+        </tr>
+        <tr>
+          <td><strong>Pickable Mesh Cache</strong></td>
+          <td><code>AnatomyViewportEngine.ts</code></td>
+          <td><code>applyVisualState()</code> 시점에만 피킹 배열 갱신 및 포즈 관절 버퍼 재사용</td>
+          <td>마우스 이동 시 826개 메쉬 순회·배열 할당 제거</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>2. 크로키 스튜디오 시각 인체공학 및 색채 보정 설계</h2>
+    <p>
+      디지털 화면을 장시간 주시하는 작업 환경에서는 과도한 휘도 대비와 난시성 번짐(halation)이 눈 피로와 시력 저하를 유발한다(<a href="https://doi.org/10.1016/j.survophthal.2005.02.008">Blehm et al., 2005</a>; <a href="https://doi.org/10.1136/bmjophth-2018-000146">Sheppard &amp; Wolffsohn, 2018</a>). 특히 어두운 배경 위의 고휘도 요소는 동공 확장을 유발해 광학 수차를 키우며(<a href="https://doi.org/10.1080/00140139.2014.948496">Piepenbrock et al., 2014b</a>; <a href="https://doi.org/10.1016/j.apergo.2016.11.001">Dobres et al., 2017</a>), 강한 유채색·암흑 배경은 동시 대비 착시로 인체 중간톤 명도 판독을 왜곡한다(<a href="https://doi.org/10.1177/0956797612443369">Ekroll &amp; Faul, 2012</a>; <a href="https://doi.org/10.1364/JOSAA.30.000342">Ekroll &amp; Faul, 2013</a>).
+    </p>
+
+    <figure>
+      <svg viewBox="0 0 980 230" role="img" aria-label="크로키 스튜디오 3종 저피로 배경 및 알베도 휘도 매핑 다이어그램">
+        <rect x="0" y="0" width="980" height="230" fill="#EFF4F9" />
+        <text x="28" y="34" font-size="15" font-weight="700" fill="#0F172A">Figure 2. 크로키 아틀리에 3종 저피로 배경 및 선형 알베도 보정 체계</text>
+
+        <rect x="28" y="58" width="290" height="142" fill="#464A50" stroke="#0F172A" stroke-width="1.5" />
+        <text x="44" y="86" font-size="14" font-weight="700" fill="#F8FAFC">1. 중성 회색 N5 (기본값)</text>
+        <text x="44" y="110" font-size="12" fill="#E2E8F0">배경: #50545A → #30343A</text>
+        <text x="44" y="132" font-size="12" fill="#E2E8F0">목표 휘도비: ~2.8 : 1</text>
+        <text x="44" y="156" font-size="12" fill="#CBD5E1">동시 대비 중립 · 명도 판독 표준</text>
+        <rect x="44" y="170" width="90" height="16" fill="#B5907E" stroke="#F8FAFC" stroke-width="1" />
+        <text x="144" y="182" font-size="11" fill="#F8FAFC">보정 피부 톤</text>
+
+        <rect x="344" y="58" width="290" height="142" fill="#CFC8BC" stroke="#0F172A" stroke-width="1.5" />
+        <text x="360" y="86" font-size="14" font-weight="700" fill="#0F172A">2. 따뜻한 미색지 (양성 극성)</text>
+        <text x="360" y="110" font-size="12" fill="#1E293B">배경: #D5CFC4 → #B2AAA0</text>
+        <text x="360" y="132" font-size="12" fill="#1E293B">주간 아틀리에 · 동공 수축 명료도</text>
+        <text x="360" y="156" font-size="12" fill="#334155">순백(#FFF) 눈부심 배제</text>
+        <rect x="360" y="170" width="90" height="16" fill="#BDB8B0" stroke="#0F172A" stroke-width="1" />
+        <text x="460" y="182" font-size="11" fill="#0F172A">보정 석고 톤</text>
+
+        <rect x="660" y="58" width="292" height="142" fill="#25282D" stroke="#0F172A" stroke-width="1.5" />
+        <text x="676" y="86" font-size="14" font-weight="700" fill="#F8FAFC">3. 차콜 매트 (명암 극대화)</text>
+        <text x="676" y="110" font-size="12" fill="#E2E8F0">배경: #2B2E33 → #191C20</text>
+        <text x="676" y="132" font-size="12" fill="#E2E8F0">키아로스쿠로 · 야간 저눈부심</text>
+        <text x="676" y="156" font-size="12" fill="#CBD5E1">청흑색(#080B11) 할레이션 차단</text>
+        <rect x="676" y="170" width="90" height="16" fill="#9E7B5D" stroke="#F8FAFC" stroke-width="1" />
+        <text x="776" y="182" font-size="11" fill="#F8FAFC">보정 목각 톤</text>
+      </svg>
+      <figcaption>그림 2. 크로키 스튜디오 3종 저피로 배경 프리셋과 선형 색공간에서 재보정한 피부·석고·목각 반사율 관계.</figcaption>
+    </figure>
+
+    <table>
+      <thead>
+        <tr>
+          <th>시각 요소</th>
+          <th>기존 설정 (눈 피로 유발)</th>
+          <th>Phase 8 보정 설정</th>
+          <th>근거 문헌 및 설계 의도</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>선형 피부 알베도 (<code>skin</code>)</strong></td>
+          <td>선형 <code>0.68–0.74</code> (sRGB 과노출)</td>
+          <td>선형 <code>0.41–0.47</code> + 절제된 진피 SSS</td>
+          <td>하이라이트 포화 제거 및 자연스러운 피부 명암 단계 보존</td>
+        </tr>
+        <tr>
+          <td><strong>선형 석고 알베도 (<code>plaster</code>)</strong></td>
+          <td>선형 <code>0.84–0.90</code> (sRGB <code>#F3F1ED</code>)</td>
+          <td>선형 <code>0.46–0.54</code> (따뜻한 석회석 톤)</td>
+          <td>직사광 아래 눈부심 방지 및 코어 섀도·반사광 분리</td>
+        </tr>
+        <tr>
+          <td><strong>크로키 배경 및 키 광원</strong></td>
+          <td>암흑 <code>#080B11</code> 고정, 키 광원 최대 <code>3.10</code></td>
+          <td>Munsell N5 회색 기본 + 3종 배경, 키 광원 <code>1.15–2.25</code></td>
+          <td>암흑 배경 난시 번짐 완화(<a href="https://doi.org/10.1016/j.apergo.2016.11.001">Dobres et al., 2017</a>) 및 중립 명도 기준(<a href="https://doi.org/10.1177/0956797612443369">Ekroll &amp; Faul, 2012</a>)</td>
+        </tr>
+        <tr>
+          <td><strong>골격 축 · UI 크롬</strong></td>
+          <td>기본 <code>ON</code> 4색 네온선(<code>0.95</code>), 보라·로즈 글로우 UI</td>
+          <td>기본 <code>OFF</code>, 저채도 연필톤(<code>0.68</code>), 매트 웜스톤 크롬</td>
+          <td>크로키 시선 집중 방해 요소 제거 및 주변부 색 자극 최소화</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. 참고 문헌 (Primary Sources)</h2>
+    <ol class="ref-list">
+      <li>Blehm, C., Vishnu, S., Khattak, A., Mitra, S., &amp; Yee, R. W. (2005). Computer vision syndrome: A review. <em>Survey of Ophthalmology</em>, 50(3), 253–262. <a href="https://doi.org/10.1016/j.survophthal.2005.02.008">https://doi.org/10.1016/j.survophthal.2005.02.008</a></li>
+      <li>Dobres, J., Chahine, N., &amp; Reimer, B. (2017). Effects of ambient illumination, contrast polarity, and letter size on text legibility under glance-like reading. <em>Applied Ergonomics</em>, 60, 68–73. <a href="https://doi.org/10.1016/j.apergo.2016.11.001">https://doi.org/10.1016/j.apergo.2016.11.001</a></li>
+      <li>Ekroll, V., &amp; Faul, F. (2012). Basic characteristics of simultaneous color contrast revisited. <em>Psychological Science</em>, 23(10), 1246–1255. <a href="https://doi.org/10.1177/0956797612443369">https://doi.org/10.1177/0956797612443369</a></li>
+      <li>Ekroll, V., &amp; Faul, F. (2013). Transparency perception: The key to understanding simultaneous color contrast. <em>Journal of the Optical Society of America A</em>, 30(3), 342–352. <a href="https://doi.org/10.1364/JOSAA.30.000342">https://doi.org/10.1364/JOSAA.30.000342</a></li>
+      <li>Mikkelsen, M. S. (2010). Bump mapping unparametrized surfaces on the GPU. <em>Journal of Graphics, GPU, and Game Tools</em>, 15(1), 49–61. <a href="https://doi.org/10.1080/2151237X.2010.10390651">https://doi.org/10.1080/2151237X.2010.10390651</a></li>
+      <li>Paris, S., &amp; Durand, F. (2009). A fast approximation of the bilateral filter using a signal processing approach. <em>International Journal of Computer Vision</em>, 81(1), 24–52. <a href="https://doi.org/10.1007/s11263-007-0110-8">https://doi.org/10.1007/s11263-007-0110-8</a></li>
+      <li>Piepenbrock, C., Mayr, S., Mund, I., &amp; Buchner, A. (2013). Positive display polarity is advantageous for both younger and older adults. <em>Ergonomics</em>, 56(7), 1116–1124. <a href="https://doi.org/10.1080/00140139.2013.790485">https://doi.org/10.1080/00140139.2013.790485</a></li>
+      <li>Piepenbrock, C., Mayr, S., &amp; Buchner, A. (2014a). Positive display polarity is particularly advantageous for small character sizes: Implications for display design. <em>Human Factors</em>, 56(5), 942–951. <a href="https://doi.org/10.1177/0018720813515509">https://doi.org/10.1177/0018720813515509</a></li>
+      <li>Piepenbrock, C., Mayr, S., &amp; Buchner, A. (2014b). Smaller pupil size and better proofreading performance with positive than with negative polarity displays. <em>Ergonomics</em>, 57(11), 1670–1677. <a href="https://doi.org/10.1080/00140139.2014.948496">https://doi.org/10.1080/00140139.2014.948496</a></li>
+      <li>Reeves, W. T., Salesin, D. H., &amp; Cook, R. L. (1987). Rendering antialiased shadows with depth maps. <em>ACM SIGGRAPH Computer Graphics</em>, 21(4), 283–291. <a href="https://doi.org/10.1145/37401.37435">https://doi.org/10.1145/37401.37435</a></li>
+      <li>Sheppard, A. L., &amp; Wolffsohn, J. S. (2018). Digital eye strain: Prevalence, measurement and amelioration. <em>BMJ Open Ophthalmology</em>, 3(1), e000146. <a href="https://doi.org/10.1136/bmjophth-2018-000146">https://doi.org/10.1136/bmjophth-2018-000146</a></li>
+    </ol>
+  </main>
+</body>
+</html>

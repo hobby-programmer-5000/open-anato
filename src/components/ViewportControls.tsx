@@ -157,7 +157,7 @@ export const TopHeaderBar: React.FC<
           onClick={() => onAtlasModeChange('pose-studio')}
           className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition ${
             atlasMode === 'pose-studio'
-              ? 'bg-violet-500 text-white shadow-md shadow-violet-500/30'
+              ? 'bg-stone-200 text-stone-900 shadow-sm'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
@@ -491,14 +491,14 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
   const t = UI_STRINGS[lang];
   return (
     <div className="flex flex-col items-center gap-1.5 pointer-events-none">
-      {/* Timeline Scrubber Bar */}
+      {/* Timeline Scrubber Bar (calm matte atelier dock) */}
       <div className="glass-panel px-3.5 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2.5 pointer-events-auto max-w-[calc(100vw-2rem)]">
         <button
           onClick={onTogglePlay}
           className={`w-8 h-8 rounded-xl flex items-center justify-center transition shrink-0 ${
             playing
-              ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
-              : 'bg-violet-500 hover:bg-violet-400 text-white shadow-md shadow-violet-500/30'
+              ? 'bg-stone-200 text-stone-900'
+              : 'bg-stone-700 hover:bg-stone-600 text-stone-100 border border-stone-500/60'
           }`}
           title={`${playing ? t.articulation.motionPause : t.articulation.motionPlay} (Space)`}
           aria-label={playing ? t.articulation.motionPause : t.articulation.motionPlay}
@@ -509,7 +509,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
         <div className="flex items-center gap-1">
           <button
             onClick={() => onStepFrame(-0.04)}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            className="p-1.5 rounded-lg bg-stone-800/80 hover:bg-stone-700 text-stone-300 transition"
             title="-4%"
             aria-label="-4%"
           >
@@ -517,7 +517,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           </button>
           <button
             onClick={() => onStepFrame(0.04)}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+            className="p-1.5 rounded-lg bg-stone-800/80 hover:bg-stone-700 text-stone-300 transition"
             title="+4%"
             aria-label="+4%"
           >
@@ -537,26 +537,26 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
             className="anato-slider flex-1"
             title={poseName}
           />
-          <span className="text-[10px] font-mono-code text-violet-200 whitespace-nowrap w-20 text-right">
+          <span className="text-[10px] font-mono-code text-stone-300 whitespace-nowrap w-20 text-right">
             {Math.round(normTime * 100)}% ({(normTime * duration).toFixed(2)}s)
           </span>
         </div>
 
         <button
           onClick={onJumpBestFrame}
-          className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
+          className="px-2 py-1 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-stone-200 border border-stone-600/60 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
         >
           <Sparkles className="w-3 h-3" /> {t.btnBestFrame}
         </button>
 
         {/* Speed */}
-        <div className="flex items-center bg-slate-950/70 p-0.5 rounded-lg border border-slate-800">
+        <div className="flex items-center bg-stone-950/70 p-0.5 rounded-lg border border-stone-800">
           {[0.25, 0.5, 1.0].map((sp) => (
             <button
               key={sp}
               onClick={() => onSpeedChange(sp)}
               className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code transition ${
-                speed === sp ? 'bg-violet-500/30 text-violet-200' : 'text-slate-400 hover:text-white'
+                speed === sp ? 'bg-stone-700 text-stone-100' : 'text-stone-400 hover:text-stone-100'
               }`}
             >
               {sp}x
@@ -564,10 +564,10 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           ))}
         </div>
 
-        <div className="w-px h-5 bg-slate-700 hidden md:block" />
+        <div className="w-px h-5 bg-stone-700 hidden md:block" />
 
         {/* Camera Presets */}
-        <div className="flex items-center gap-0.5 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-0.5 bg-stone-950/60 p-1 rounded-xl border border-stone-800">
           {(
             [
               ['front', t.camFront],
@@ -580,7 +580,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
             <button
               key={k}
               onClick={() => onCameraPreset(k)}
-              className="px-2 py-0.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap transition"
+              className="px-2 py-0.5 rounded-lg text-[11px] font-medium text-stone-300 hover:text-stone-100 hover:bg-stone-800 whitespace-nowrap transition"
             >
               {lbl}
             </button>
@@ -588,7 +588,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           <button
             onClick={onToggleOrtho}
             className={`px-2 py-0.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition ${
-              isOrtho ? 'bg-sky-500/25 text-sky-200' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              isOrtho ? 'bg-stone-700 text-stone-100' : 'text-stone-400 hover:text-stone-100 hover:bg-stone-800'
             }`}
           >
             <Box className="w-3 h-3" /> {isOrtho ? t.projOrtho : t.projPersp}
@@ -597,14 +597,14 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
 
         <button
           onClick={onRandomPose}
-          className="px-2.5 py-1.5 rounded-xl bg-violet-500/25 hover:bg-violet-500/40 text-violet-100 border border-violet-500/45 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
+          className="px-2.5 py-1.5 rounded-xl bg-stone-700/85 hover:bg-stone-600 text-stone-100 border border-stone-500/60 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
         >
           <Shuffle className="w-3 h-3" /> {t.btnRandomPose}
         </button>
 
         <button
           onClick={onResetCamera}
-          className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+          className="p-1.5 rounded-xl bg-stone-800/80 hover:bg-stone-700 text-stone-300 border border-stone-700 transition"
           title={t.btnReset}
           aria-label={t.btnReset}
         >
@@ -612,7 +612,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
         </button>
       </div>
 
-      <div className="hidden lg:flex items-center gap-2 text-[10px] text-slate-300/90 bg-[#090d16]/75 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-slate-800/70">
+      <div className="hidden lg:flex items-center gap-2 text-[10px] text-stone-300/90 bg-stone-900/75 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-stone-700/70">
         <span>{t.poseHintBar}</span>
       </div>
     </div>

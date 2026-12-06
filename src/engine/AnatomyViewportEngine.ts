@@ -12,6 +12,7 @@ import {
   ArticulationBoneId,
   ArticulationOptions,
   CameraPresetKey,
+  CroquisBackdrop,
   JointAnchor,
   KinesiologyPreset,
   MannequinGender,
@@ -29,11 +30,12 @@ import { enrichJoints } from '../data/kinesiologyDb';
 import { createNeutralDofMap, DOF_BY_ID } from '../data/articulationDb';
 import { getMotionDuration, sampleMotionClipDofs } from '../data/articulationMotions';
 import { AnatomicalRigInstance, buildAnatomicalRigFromBodyGltf } from './AnatomicalRigBuilder';
-import { AnatomicalPostProcessor } from './AnatomicalPostProcessor';
+import { AnatomicalPostProcessor, computeOptimalPixelRatio } from './AnatomicalPostProcessor';
 import {
   ATMOSPHERE_PRESETS,
   buildStudioEnvironmentPMREM,
   populatePhotorealStudioFloor,
+  setStudioFloorBackdrop,
   type StudioFloorHandles,
 } from './AnatomicalStudioEnvironment';
 import {
@@ -218,10 +220,18 @@ export class AnatomyViewportEngine {
   private pmremGenerator: THREE.PMREMGenerator;
   private envRTByAtmosphere: Partial<Record<StudioAtmosphere, THREE.WebGLRenderTarget>> = {};
   private activeAtmosphere: StudioAtmosphere = 'surgical';
+  private activeCroquisBackdrop: CroquisBackdrop = 'neutral';
+  private grayscaleStudy = false;
   private hyperrealEnabled = true;
   private sharedHyperreal: SharedHyperrealUniforms = createSharedHyperrealUniforms(true);
   private postProcessor: AnatomicalPostProcessor;
   private floorHandles!: StudioFloorHandles;
+
+  // Demand-rendering & dirty-shadow scheduling state (0% idle GPU & cached 2048px shadows during orbit)
+  private needsRender = true;
+  private isPageHidden = false;
+  private cachedPickableMeshes: Partial<Record<AtlasMode, THREE.Object3D[]>> = {};
+  private poseDotPtsBuf: Array<THREE.Vector3 | null> = new Array(16).fill(null);
 
   private gltfLoader: GLTFLoader;
   private dracoLoader: DRACOLoader;
@@ -240,6 +250,10 @@ export class AnatomyViewportEngine {
   private inFlightMannequins: Partial<Record<MannequinGender, Promise<void>>> = {};
   private inFlightPoseClips = new Map<string, Promise<THREE.AnimationClip | null>>();
   private cachedKineAgonistMats: THREE.MeshStandardMaterial[] = [];
+  private bvhQueue: Array<{ mode: AtlasMode; geo: THREE.BufferGeometry }> = [];
+  private bvhScheduled = false;
+  private bvhIdleHandle: number | null = null;
+  private bvhUsesIdleCallback = false;
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -276,7 +290,7 @@ export class AnatomyViewportEngine {
   private posePlaying = false;
   private poseSpeed = 0.5;
   private poseMirrored = false;
-  private showPoseSkeleton = true;
+  private showPoseSkeleton = false;
   private poseTweaks: PoseTweaks = { headYaw: 0, headPitch: 0, spineTwist: 0, spineBend: 0, armsRaise: 0 };
   private mannequinShaderMats: Partial<Record<MannequinShader, THREE.Material>> = {};
   private poseTmpQuat = new THREE.Quaternion();
@@ -365,12 +379,13 @@ export class AnatomyViewportEngine {
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
 
-    const dpr = Math.min(window.devicePixelRatio, 2);
+    const dpr = computeOptimalPixelRatio(window.devicePixelRatio, width, height);
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.debug.checkShaderErrors = Boolean(import.meta.env.DEV);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
     // Khronos PBR Neutral preserves true oxygenated myoglobin/hemoglobin crimson without ACES orange hue shift
@@ -380,6 +395,9 @@ export class AnatomyViewportEngine {
     this.renderer.localClippingEnabled = true;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Dirty-flagged shadow map caching: skip 826-mesh shadow pass during camera orbit/zoom/static study (Reeves et al., 1987)
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -421,8 +439,8 @@ export class AnatomyViewportEngine {
 
     this.postProcessor = new AnatomicalPostProcessor(this.renderer, width * dpr, height * dpr);
 
-    // 3-tone crisp cel-shading gradient map for comic/anime lighting study
-    const gradData = new Uint8Array([70, 70, 70, 255, 168, 168, 168, 255, 255, 255, 255, 255]);
+    // Soft low-glare 3-tone cel-shading gradient map for comfortable croquis value plane reading
+    const gradData = new Uint8Array([92, 92, 92, 255, 168, 168, 168, 255, 224, 224, 224, 255]);
     this.toonGradientTex = new THREE.DataTexture(gradData, 3, 1, THREE.RGBAFormat);
     this.toonGradientTex.minFilter = THREE.NearestFilter;
     this.toonGradientTex.magFilter = THREE.NearestFilter;
@@ -461,6 +479,8 @@ export class AnatomyViewportEngine {
     this.controls.maxZoom = 12.0;
     this.controls.maxPolarAngle = Math.PI * 0.96;
     this.controls.update();
+    this.controls.addEventListener('change', this.handleControlsChange);
+    this.transformControls.addEventListener('change', this.handleControlsChange);
 
     this.setupStudioFloor();
     this.scene.add(this.forceVectorGroup);
@@ -572,11 +592,43 @@ export class AnatomyViewportEngine {
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
     this.animate();
+  }
+
+  private handleControlsChange = () => {
+    this.requestRender();
+  };
+
+  private handleVisibilityChange = () => {
+    this.isPageHidden = document.hidden;
+    if (!this.isPageHidden) {
+      this.lastClockTime = this.clock.getElapsedTime();
+      this.requestRender();
+    }
+  };
+
+  private requestRender(): void {
+    this.needsRender = true;
+  }
+
+  private markShadowDirty(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+    this.needsRender = true;
+  }
+
+  private syncFloorBackdrop(): void {
+    if (!this.floorHandles) return;
+    if (this.activeMode === 'pose-studio') {
+      setStudioFloorBackdrop(this.floorHandles, this.activeCroquisBackdrop);
+    } else {
+      setStudioFloorBackdrop(this.floorHandles, 'anatomy');
+      this.floorHandles.shadowMat.opacity = ATMOSPHERE_PRESETS[this.activeAtmosphere].shadowOpacity;
+    }
   }
 
   private setupStudioFloor() {
@@ -593,7 +645,20 @@ export class AnatomyViewportEngine {
     this.renderer.shadowMap.enabled = enabled;
     this.keyLight.castShadow = enabled;
     this.renderer.toneMapping = enabled ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = enabled ? ATMOSPHERE_PRESETS[this.activeAtmosphere].exposure : 1.12;
+    this.renderer.toneMappingExposure = enabled ? ATMOSPHERE_PRESETS[this.activeAtmosphere].exposure : 1.08;
+    this.markShadowDirty();
+  }
+
+  public setCroquisBackdrop(backdrop: CroquisBackdrop): void {
+    this.activeCroquisBackdrop = backdrop;
+    this.syncFloorBackdrop();
+    this.requestRender();
+  }
+
+  public setGrayscaleStudy(enabled: boolean): void {
+    this.grayscaleStudy = enabled;
+    this.postProcessor.setGrayscale(enabled);
+    this.requestRender();
   }
 
   public setStudioAtmosphere(atmosphere: StudioAtmosphere): void {
@@ -623,10 +688,11 @@ export class AnatomyViewportEngine {
     this.rimLight.intensity = p.rimIntensity;
     this.rimLight.position.set(...p.rimPos);
 
-    this.floorHandles.shadowMat.opacity = p.shadowOpacity;
+    this.syncFloorBackdrop();
     if (this.hyperrealEnabled) {
       this.renderer.toneMappingExposure = p.exposure;
     }
+    this.markShadowDirty();
   }
 
   private renderFrame(): void {
@@ -652,13 +718,17 @@ export class AnatomyViewportEngine {
   public async loadMode(mode: AtlasMode): Promise<void> {
     const seq = ++this.modeLoadSeq;
     this.activeMode = mode;
+    this.syncFloorBackdrop();
+    this.markShadowDirty();
 
     // Hide all loaded anatomy groups & toggle studio roots
     (Object.keys(this.loadedGroups) as AtlasMode[]).forEach((k) => {
       const grp = this.loadedGroups[k];
       if (grp) grp.visible = k === mode;
     });
-    this.poseStudioRoot.visible = mode === 'pose-studio';
+    const poseNeedsLoad =
+      mode === 'pose-studio' && (!this.mannequins[this.activeGender] || !this.poseClipCache.has(this.activePoseId));
+    this.poseStudioRoot.visible = mode === 'pose-studio' && !poseNeedsLoad;
     this.articulationRoot.visible = mode === 'articulation';
     this.forceVectorGroup.visible = mode === 'pbr-muscles' || mode === 'full-dissection';
     this.jointOverlayGroup.visible = mode === 'pbr-muscles' || mode === 'full-dissection';
@@ -672,10 +742,9 @@ export class AnatomyViewportEngine {
 
     try {
       if (mode === 'pose-studio') {
-        await this.ensureMannequinLoaded(this.activeGender);
-        if (this.disposed || seq !== this.modeLoadSeq) return;
         await this.loadPose(this.activePoseId, this.poseNormTime, this.posePlaying);
         if (this.disposed || seq !== this.modeLoadSeq) return;
+        this.poseStudioRoot.visible = true;
         this.flyToPreset('front');
         this.callbacks.onModelLoaded?.('pose-studio', [], this.joints);
         return;
@@ -693,6 +762,7 @@ export class AnatomyViewportEngine {
       if (this.loadedGroups[mode] && this.loadedItems[mode]) {
         this.applyVisualState();
         this.rebuildForceVector();
+        this.scheduleBvhPump();
         this.callbacks.onModelLoaded?.(mode, this.loadedItems[mode]!, this.joints);
         return;
       }
@@ -783,6 +853,7 @@ export class AnatomyViewportEngine {
     if (emitUi) {
       this.callbacks.onArticulationTelemetry?.(telemetry);
     }
+    this.markShadowDirty();
   }
 
   private syncTransformGizmo() {
@@ -897,6 +968,7 @@ export class AnatomyViewportEngine {
         this.articulationHighlightedMuscles,
         this.articulationStrainMap
       );
+      this.requestRender();
     }
   }
 
@@ -1062,30 +1134,31 @@ export class AnatomyViewportEngine {
     const mkLine = (count: number, color: number) => {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false });
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.68, depthTest: false });
       const line = new THREE.Line(geo, mat);
       line.renderOrder = 40;
       return line;
     };
 
-    this.poseSkelLines.shoulder = mkLine(2, 0x38bdf8); // Cyan: shoulder tilt
-    this.poseSkelLines.pelvis = mkLine(2, 0xf43f5e); // Rose: pelvis tilt (contrapposto)
-    this.poseSkelLines.spine = mkLine(7, 0xfbbf24); // Amber: Line of action spine curve
-    this.poseSkelLines.plumb = mkLine(2, 0x10b981); // Emerald: center-of-gravity plumb line
+    // Low-chroma muted drafting-pencil palette (avoids neon eye strain over figure forms)
+    this.poseSkelLines.shoulder = mkLine(2, 0x7aa2be); // Dusty slate-blue: shoulder tilt
+    this.poseSkelLines.pelvis = mkLine(2, 0xc77b82); // Muted terracotta: pelvis tilt (contrapposto)
+    this.poseSkelLines.spine = mkLine(7, 0xc8a96e); // Warm ochre: Line of action spine curve
+    this.poseSkelLines.plumb = mkLine(2, 0x6fa68c); // Calm sage: center-of-gravity plumb line
 
     const limbGeo = new THREE.BufferGeometry();
     limbGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 2 * 3), 3));
-    const limbMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.85, depthTest: false });
+    const limbMat = new THREE.LineBasicMaterial({ color: 0xb8bcc4, transparent: true, opacity: 0.52, depthTest: false });
     const limbs = new THREE.LineSegments(limbGeo, limbMat);
     limbs.renderOrder = 39;
     this.poseSkelLines.limbs = limbs;
 
-    const ringGeo = new THREE.RingGeometry(0.038, 0.052, 32);
+    const ringGeo = new THREE.RingGeometry(0.036, 0.048, 32);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x10b981,
+      color: 0x6fa68c,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.65,
       side: THREE.DoubleSide,
       depthTest: false,
     });
@@ -1093,8 +1166,8 @@ export class AnatomyViewportEngine {
     plumbRing.renderOrder = 41;
     this.poseSkelLines.plumbRing = plumbRing;
 
-    const dotGeo = new THREE.SphereGeometry(0.017, 12, 10);
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
+    const dotGeo = new THREE.SphereGeometry(0.011, 10, 8);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xd8d4cc, transparent: true, opacity: 0.78, depthTest: false });
     const dots = new THREE.InstancedMesh(dotGeo, dotMat, 16);
     dots.renderOrder = 42;
     this.poseSkelLines.jointDots = dots;
@@ -1189,7 +1262,7 @@ export class AnatomyViewportEngine {
       this.applyMannequinShader(this.activeShader);
       this.applyMannequinMirror();
       if (this.activeMode === 'pose-studio') {
-        this.callbacks.onLoadingProgress?.('pose-studio', 100, '완료');
+        this.callbacks.onLoadingProgress?.('pose-studio', 90, '초기 포즈 적용 중...');
       }
     })().finally(() => {
       delete this.inFlightMannequins[gender];
@@ -1214,6 +1287,7 @@ export class AnatomyViewportEngine {
   public setMannequinShader(shader: MannequinShader): void {
     this.activeShader = shader;
     this.applyMannequinShader(shader);
+    this.requestRender();
   }
 
   private getOrCreateMannequinShaderMat(shader: MannequinShader): THREE.Material {
@@ -1222,8 +1296,8 @@ export class AnatomyViewportEngine {
     let mat: THREE.Material;
     if (shader === 'skin') {
       const std = new THREE.MeshStandardMaterial({
-        color: 0xd89f86,
-        roughness: 0.44,
+        color: 0xbd9583,
+        roughness: 0.50,
         metalness: 0.01,
         side: THREE.DoubleSide,
       });
@@ -1231,33 +1305,33 @@ export class AnatomyViewportEngine {
       mat = std;
     } else if (shader === 'wood') {
       const std = new THREE.MeshStandardMaterial({
-        color: 0xd4a373,
-        roughness: 0.52,
-        metalness: 0.03,
+        color: 0xa8825e,
+        roughness: 0.56,
+        metalness: 0.02,
         side: THREE.DoubleSide,
       });
       patchStaticTissueMaterial(std, 'wood', this.sharedHyperreal, false);
       mat = std;
     } else if (shader === 'cel') {
       mat = new THREE.MeshToonMaterial({
-        color: 0xe2e8f0,
+        color: 0xbcb8b0,
         gradientMap: this.toonGradientTex,
         side: THREE.DoubleSide,
       });
     } else if (shader === 'wire') {
       mat = new THREE.MeshStandardMaterial({
         color: 0x64748b,
-        roughness: 0.5,
-        metalness: 0.1,
+        roughness: 0.55,
+        metalness: 0.08,
         wireframe: true,
         side: THREE.DoubleSide,
       });
     } else {
-      // plaster (Carrara alabaster / sculptor's gypsum cast with soft marble subsurface wrap)
+      // plaster (calibrated matte sculptor's limestone/gypsum without harsh chalk glare)
       const std = new THREE.MeshStandardMaterial({
-        color: 0xe8e2d8,
-        roughness: 0.72,
-        metalness: 0.02,
+        color: 0xc2beb7,
+        roughness: 0.74,
+        metalness: 0.01,
         side: THREE.DoubleSide,
       });
       patchStaticTissueMaterial(std, 'plaster', this.sharedHyperreal, false);
@@ -1298,6 +1372,30 @@ export class AnatomyViewportEngine {
     this.showPoseSkeleton = show;
     this.poseSkeletonGroup.visible = show;
     if (show) this.updatePoseSkeletonOverlay();
+    this.requestRender();
+  }
+
+  private async fetchPoseClip(poseId: string): Promise<THREE.AnimationClip | null> {
+    const cached = this.poseClipCache.get(poseId);
+    if (cached) return cached;
+
+    let clipPromise = this.inFlightPoseClips.get(poseId);
+    if (!clipPromise) {
+      clipPromise = new Promise<{ animations: THREE.AnimationClip[]; scene?: THREE.Group }>((resolve, reject) => {
+        this.gltfLoader.load(assetUrl(`poses/animations/${poseId}.glb`), (g) => resolve(g), undefined, reject);
+      })
+        .then((gltf) => {
+          if (gltf.scene) disposeObjectTree(gltf.scene);
+          const found = gltf.animations && gltf.animations.length > 0 ? gltf.animations[0] : null;
+          if (found) this.poseClipCache.set(poseId, found);
+          return found;
+        })
+        .finally(() => {
+          this.inFlightPoseClips.delete(poseId);
+        });
+      this.inFlightPoseClips.set(poseId, clipPromise);
+    }
+    return clipPromise;
   }
 
   public async loadPose(poseId: string, normTime = 0.45, autoPlay = false): Promise<void> {
@@ -1305,30 +1403,11 @@ export class AnatomyViewportEngine {
     this.activePoseId = poseId;
     this.posePlaying = autoPlay;
     try {
-      await this.ensureMannequinLoaded(this.activeGender);
-      if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq) return;
-
-      let clip = this.poseClipCache.get(poseId) ?? null;
-      if (!clip) {
-        let clipPromise = this.inFlightPoseClips.get(poseId);
-        if (!clipPromise) {
-          clipPromise = new Promise<{ animations: THREE.AnimationClip[]; scene?: THREE.Group }>((resolve, reject) => {
-            this.gltfLoader.load(assetUrl(`poses/animations/${poseId}.glb`), (g) => resolve(g), undefined, reject);
-          })
-            .then((gltf) => {
-              if (gltf.scene) disposeObjectTree(gltf.scene);
-              const found = gltf.animations && gltf.animations.length > 0 ? gltf.animations[0] : null;
-              if (found) this.poseClipCache.set(poseId, found);
-              return found;
-            })
-            .finally(() => {
-              this.inFlightPoseClips.delete(poseId);
-            });
-          this.inFlightPoseClips.set(poseId, clipPromise);
-        }
-        clip = await clipPromise;
-        if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq || !clip) return;
-      }
+      const [, clip] = await Promise.all([
+        this.ensureMannequinLoaded(this.activeGender),
+        this.fetchPoseClip(poseId),
+      ]);
+      if (this.disposed || this.activeMode !== 'pose-studio' || seq !== this.poseLoadSeq || !clip) return;
 
       const mixer = this.mannequinMixers[this.activeGender];
       if (!mixer) return;
@@ -1344,6 +1423,9 @@ export class AnatomyViewportEngine {
       this.poseNormTime = THREE.MathUtils.clamp(normTime, 0, 0.999);
       this.evaluatePoseAtNormalizedTime(this.poseNormTime);
 
+      if (this.activeMode === 'pose-studio') {
+        this.callbacks.onLoadingProgress?.('pose-studio', 100, '완료');
+      }
       this.callbacks.onPoseLoaded?.(poseId, this.poseDuration);
       this.callbacks.onPoseTimeUpdate?.(this.poseNormTime, this.poseDuration);
     } catch (err) {
@@ -1354,6 +1436,7 @@ export class AnatomyViewportEngine {
 
   public setPosePlaying(playing: boolean) {
     this.posePlaying = playing;
+    if (playing) this.requestRender();
   }
 
   public setPoseSpeed(speed: number) {
@@ -1378,6 +1461,7 @@ export class AnatomyViewportEngine {
     mixer.setTime(norm * this.poseDuration);
     this.applyPoseTweaksAndCenter();
     this.updatePoseSkeletonOverlay();
+    this.markShadowDirty();
   }
 
   private applyPoseTweaksAndCenter() {
@@ -1510,9 +1594,13 @@ export class AnatomyViewportEngine {
       attr.needsUpdate = true;
     }
 
-    // Joint spheres
+    // Joint spheres (zero-allocation scratch buffer)
     if (this.poseSkelLines.jointDots) {
-      const dotPts = [pelvis, s2, neck, head, uaL, laL, hL, uaR, laR, hR, thL, caL, ftL, thR, caR, ftR];
+      const dotPts = this.poseDotPtsBuf;
+      dotPts[0] = pelvis; dotPts[1] = s2; dotPts[2] = neck; dotPts[3] = head;
+      dotPts[4] = uaL; dotPts[5] = laL; dotPts[6] = hL; dotPts[7] = uaR;
+      dotPts[8] = laR; dotPts[9] = hR; dotPts[10] = thL; dotPts[11] = caL;
+      dotPts[12] = ftL; dotPts[13] = thR; dotPts[14] = caR; dotPts[15] = ftR;
       const m4 = this.poseTmpMat4;
       for (let i = 0; i < dotPts.length; i++) {
         const pt = dotPts[i];
@@ -1532,13 +1620,14 @@ export class AnatomyViewportEngine {
     const horiz = Math.cos(el) * r;
     this.keyLight.position.set(Math.sin(az) * horiz, y, Math.cos(az) * horiz);
 
-    // Higher contrast lowers ambient/fill and intensifies directional key light for crisp shadow shapes
+    // Calibrated eye-ergonomic atelier lighting: crisp form-turning shadows without blowing out skin/plaster highlights
     const c = THREE.MathUtils.clamp(lighting.contrast, 0, 1);
-    this.keyLight.intensity = 1.65 + c * 1.45;
-    this.fillLight.intensity = Math.max(0.06, 0.95 - c * 0.85);
-    this.hemiLight.intensity = Math.max(0.1, 0.58 - c * 0.44);
-    this.rimLight.intensity = 0.65 + c * 0.55;
-    this.scene.environmentIntensity = Math.max(0.12, 0.58 - c * 0.42);
+    this.keyLight.intensity = 1.15 + c * 1.10;
+    this.fillLight.intensity = Math.max(0.14, 0.85 - c * 0.65);
+    this.hemiLight.intensity = Math.max(0.18, 0.56 - c * 0.34);
+    this.rimLight.intensity = 0.42 + c * 0.42;
+    this.scene.environmentIntensity = Math.max(0.18, 0.52 - c * 0.30);
+    this.markShadowDirty();
   }
 
   public resetDefaultLighting() {
@@ -1549,12 +1638,13 @@ export class AnatomyViewportEngine {
     const clamped = THREE.MathUtils.clamp(fov, 18, 78);
     this.perspCamera.fov = clamped;
     this.perspCamera.updateProjectionMatrix();
+    this.requestRender();
   }
 
   public captureSnapshot(grayscale = false): string {
     this.renderFrame();
     const srcCanvas = this.renderer.domElement;
-    if (!grayscale) {
+    if (!grayscale || (this.hyperrealEnabled && this.grayscaleStudy)) {
       return srcCanvas.toDataURL('image/png');
     }
     const out = document.createElement('canvas');
@@ -1562,7 +1652,7 @@ export class AnatomyViewportEngine {
     out.height = srcCanvas.height;
     const ctx = out.getContext('2d');
     if (!ctx) return srcCanvas.toDataURL('image/png');
-    ctx.filter = 'grayscale(1) contrast(1.14)';
+    ctx.filter = 'grayscale(1)';
     ctx.drawImage(srcCanvas, 0, 0);
     return out.toDataURL('image/png');
   }
@@ -1647,9 +1737,10 @@ export class AnatomyViewportEngine {
       };
 
       const replacedRawMats = new Set<THREE.Material>();
+      const bvhInteractiveGeos = new Set<THREE.BufferGeometry>();
+      const bvhContextGeos = new Set<THREE.BufferGeometry>();
       group.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        obj.geometry.computeBoundsTree?.();
         obj.castShadow = true;
         obj.receiveShadow = true;
 
@@ -1756,6 +1847,8 @@ export class AnatomyViewportEngine {
           baseTransparents: clonedMats.map((cm) => cm.transparent),
         };
         managed.push(entry);
+        if (sceneItem) bvhInteractiveGeos.add(obj.geometry);
+        else bvhContextGeos.add(obj.geometry);
         const list = managedByUid.get(entry.uid);
         if (list) list.push(entry);
         else managedByUid.set(entry.uid, [entry]);
@@ -1769,6 +1862,7 @@ export class AnatomyViewportEngine {
       this.loadedManagedByUid['pbr-muscles'] = managedByUid;
       this.loadedItems['pbr-muscles'] = items;
       group.visible = this.activeMode === 'pbr-muscles';
+      this.enqueueDeferredBvh('pbr-muscles', [...bvhInteractiveGeos, ...bvhContextGeos]);
 
       if (this.activeMode === 'pbr-muscles') {
         this.callbacks.onLoadingProgress?.('pbr-muscles', 100, '완료');
@@ -1838,10 +1932,11 @@ export class AnatomyViewportEngine {
       const tmpBox = new THREE.Box3();
       const tmpCenter = new THREE.Vector3();
       const replacedRawMats = new Set<THREE.Material>();
+      const bvhGeos = new Set<THREE.BufferGeometry>();
 
       rawScene.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        obj.geometry.computeBoundsTree?.();
+        bvhGeos.add(obj.geometry);
 
         const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
         const matName = (rawMats[0]?.name || '').toLowerCase();
@@ -1965,6 +2060,7 @@ export class AnatomyViewportEngine {
       this.loadedManagedByUid['full-dissection'] = managedByUid;
       this.loadedItems['full-dissection'] = items;
       wrapper.visible = this.activeMode === 'full-dissection';
+      this.enqueueDeferredBvh('full-dissection', [...bvhGeos]);
 
       if (this.activeMode === 'full-dissection') {
         this.callbacks.onLoadingProgress?.('full-dissection', 100, '완료');
@@ -2253,6 +2349,18 @@ export class AnatomyViewportEngine {
       m.mesh.castShadow = !m.originalMaterials[0]?.transparent && m.item?.category !== 'bursa';
     }
     this.cachedKineAgonistMats = kineAgonistMats;
+
+    // Rebuild zero-allocation pickable mesh cache only when visual state/layers change
+    const pickable: THREE.Object3D[] = [];
+    for (let i = 0; i < managed.length; i++) {
+      const m = managed[i];
+      if (!m.mesh.visible) continue;
+      if (m.item || !m.originalMaterials[0]?.transparent) {
+        pickable.push(m.mesh);
+      }
+    }
+    this.cachedPickableMeshes[this.activeMode] = pickable;
+    this.markShadowDirty();
   }
 
   /**
@@ -2408,6 +2516,7 @@ export class AnatomyViewportEngine {
     this.transformControls.camera = this.activeCamera;
     this.controls.target.copy(target);
     this.controls.update();
+    this.requestRender();
   }
 
   public flyToPreset(preset: CameraPresetKey) {
@@ -2491,6 +2600,7 @@ export class AnatomyViewportEngine {
       startTime: performance.now(),
       duration,
     };
+    this.requestRender();
   }
 
   private raycastInteractive(clientX: number, clientY: number): SceneItem | null {
@@ -2506,14 +2616,17 @@ export class AnatomyViewportEngine {
     // Disable firstHitOnly while a clipping plane is active so visible cut-interior geometry stays pickable!
     (this.raycaster as unknown as { firstHitOnly: boolean }).firstHitOnly = this.visualState.clipMode === 'none';
 
-    const meshes: THREE.Object3D[] = [];
-    for (let i = 0; i < managed.length; i++) {
-      const m = managed[i];
-      if (!m.mesh.visible) continue;
-      // Include visible opaque non-interactive context meshes (head/sternum/bones) as occluders so clicks don't pierce through them
-      if (m.item || !m.originalMaterials[0]?.transparent) {
-        meshes.push(m.mesh);
+    let meshes = this.cachedPickableMeshes[this.activeMode];
+    if (!meshes) {
+      meshes = [];
+      for (let i = 0; i < managed.length; i++) {
+        const m = managed[i];
+        if (!m.mesh.visible) continue;
+        if (m.item || !m.originalMaterials[0]?.transparent) {
+          meshes.push(m.mesh);
+        }
       }
+      this.cachedPickableMeshes[this.activeMode] = meshes;
     }
 
     const byUid = this.loadedManagedByUid[this.activeMode];
@@ -2612,12 +2725,14 @@ export class AnatomyViewportEngine {
     this.orthoCamera.right = halfH * aspect;
     this.orthoCamera.updateProjectionMatrix();
 
+    const dpr = computeOptimalPixelRatio(window.devicePixelRatio, width, height);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
-    const dpr = this.renderer.getPixelRatio();
     this.postProcessor.setSize(width * dpr, height * dpr);
     this.canvasRect = this.renderer.domElement.getBoundingClientRect();
     // Synchronously redraw after resize so WebGL backbuffer never flashes blank!
     if (!this.disposed) {
+      this.needsRender = false;
       this.renderFrame();
     }
   }
@@ -2626,12 +2741,17 @@ export class AnatomyViewportEngine {
     if (this.disposed) return;
     this.animFrameId = requestAnimationFrame(this.animate);
 
+    // Pause all GPU/CPU animation work while browser tab is hidden
+    if (this.isPageHidden) return;
+
     const elapsed = this.clock.getElapsedTime();
     const dt = Math.min(elapsed - this.lastClockTime, 0.08);
     this.lastClockTime = elapsed;
 
     // Coalesced per-frame hover raycasting (max 1 raycast per animation frame)
     this.processPendingHover();
+
+    let hasContinuousAnim = this.isGizmoDragging;
 
     // Update Pose Studio AnimationMixer when playing
     if (this.activeMode === 'pose-studio' && this.posePlaying && this.activeAction) {
@@ -2641,6 +2761,8 @@ export class AnatomyViewportEngine {
         this.poseNormTime = ((this.activeAction.time % this.poseDuration) + this.poseDuration) % this.poseDuration / this.poseDuration;
         this.applyPoseTweaksAndCenter();
         this.updatePoseSkeletonOverlay();
+        this.markShadowDirty();
+        hasContinuousAnim = true;
         if (elapsed - this.lastUiSyncTime > 0.05) {
           this.lastUiSyncTime = elapsed;
           this.callbacks.onPoseTimeUpdate?.(this.poseNormTime, this.poseDuration);
@@ -2671,6 +2793,7 @@ export class AnatomyViewportEngine {
       const shouldSyncUi = stoppedAtEnd || elapsed - this.lastArticulationMotionUiSync > 0.065;
       if (shouldSyncUi) this.lastArticulationMotionUiSync = elapsed;
       this.evaluateArticulationMotionFrame(shouldSyncUi, stoppedAtEnd);
+      hasContinuousAnim = true;
     }
 
     // Smooth camera tween (including Orthographic zoom transitions)
@@ -2684,6 +2807,8 @@ export class AnatomyViewportEngine {
         this.orthoCamera.updateProjectionMatrix();
       }
       if (t >= 1) this.cameraTween = null;
+      this.needsRender = true;
+      hasContinuousAnim = true;
     }
 
     // Animate contraction pulse rings along Origin <-> Insertion vector
@@ -2696,6 +2821,7 @@ export class AnatomyViewportEngine {
         (p.mesh.material as THREE.MeshBasicMaterial).opacity = 0.25 + fade * 0.75;
         p.mesh.scale.setScalar(0.85 + fade * 0.35);
       }
+      hasContinuousAnim = true;
     }
 
     // Subtle contraction pulse on cached Agonist materials when Kinesiology mode is active
@@ -2708,29 +2834,120 @@ export class AnatomyViewportEngine {
       for (let i = 0; i < this.cachedKineAgonistMats.length; i++) {
         this.cachedKineAgonistMats[i].emissiveIntensity = pulse;
       }
+      hasContinuousAnim = true;
     }
 
-    // Gentle rotation of active joint rings (only when jointOverlayGroup is visible)
-    if (this.jointOverlayGroup.visible) {
+    // Gentle rotation of active joint rings (only when jointOverlayGroup is visible & in anatomy mode)
+    if (
+      this.jointOverlayGroup.visible &&
+      (this.activeMode === 'pbr-muscles' || this.activeMode === 'full-dissection') &&
+      this.visualState.showJoints
+    ) {
       this.jointMeshesById.forEach((grp) => {
         if (grp.visible) {
           grp.rotation.y = Math.sin(elapsed * 1.4) * 0.25;
         }
       });
+      hasContinuousAnim = true;
     }
 
-    this.controls.update();
-    this.renderFrame();
+    // OrbitControls.update() returns true while damping inertia is actively moving the camera
+    if (this.controls.update()) {
+      this.needsRender = true;
+    }
+
+    // Demand rendering: skip all WebGL draw calls & 4-pass GTAO when scene is completely static!
+    if (this.needsRender || hasContinuousAnim) {
+      this.needsRender = false;
+      this.renderFrame();
+    }
   };
+
+  private enqueueDeferredBvh(mode: AtlasMode, geos: THREE.BufferGeometry[]) {
+    for (const geo of geos) {
+      if (!(geo as unknown as { boundsTree?: unknown }).boundsTree && geo.attributes.position) {
+        this.bvhQueue.push({ mode, geo });
+      }
+    }
+    if (this.bvhQueue.length > 0 && !this.bvhScheduled) {
+      // Wait 2 animation frames so the first painted 3D frame completes before idle BVH slicing starts
+      this.bvhScheduled = true;
+      requestAnimationFrame(() => {
+        if (this.disposed) return;
+        requestAnimationFrame(() => {
+          this.bvhScheduled = false;
+          if (!this.disposed) this.scheduleBvhPump();
+        });
+      });
+    }
+  }
+
+  private scheduleBvhPump() {
+    if (this.disposed || this.bvhScheduled || this.bvhQueue.length === 0) return;
+    if (!this.bvhQueue.some((e) => e.mode === this.activeMode)) return;
+    this.bvhScheduled = true;
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (typeof ric === 'function') {
+      this.bvhUsesIdleCallback = true;
+      this.bvhIdleHandle = ric(() => this.pumpBvhSlice(), { timeout: 250 });
+    } else {
+      this.bvhUsesIdleCallback = false;
+      this.bvhIdleHandle = window.setTimeout(() => this.pumpBvhSlice(), 16);
+    }
+  }
+
+  private pumpBvhSlice() {
+    this.bvhScheduled = false;
+    this.bvhIdleHandle = null;
+    if (this.disposed) return;
+
+    const start = performance.now();
+    const budgetMs = 6;
+    while (this.bvhQueue.length > 0) {
+      const idx = this.bvhQueue.findIndex((e) => e.mode === this.activeMode);
+      if (idx === -1) return;
+      const [entry] = this.bvhQueue.splice(idx, 1);
+      const geo = entry.geo as THREE.BufferGeometry & {
+        boundsTree?: unknown;
+        computeBoundsTree?: (opts?: { targetLeafSize?: number }) => void;
+      };
+      if (!geo.boundsTree && geo.attributes.position) {
+        geo.computeBoundsTree?.({ targetLeafSize: 16 });
+      }
+      if (performance.now() - start >= budgetMs) break;
+    }
+
+    if (this.bvhQueue.some((e) => e.mode === this.activeMode)) {
+      this.scheduleBvhPump();
+    }
+  }
+
+  private cancelDeferredBvh() {
+    this.bvhQueue.length = 0;
+    this.bvhScheduled = false;
+    if (this.bvhIdleHandle !== null) {
+      if (this.bvhUsesIdleCallback) {
+        (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(this.bvhIdleHandle);
+      } else {
+        window.clearTimeout(this.bvhIdleHandle);
+      }
+      this.bvhIdleHandle = null;
+    }
+  }
 
   public dispose() {
     this.disposed = true;
+    this.cancelDeferredBvh();
     cancelAnimationFrame(this.animFrameId);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.controls.removeEventListener('change', this.handleControlsChange);
+    this.transformControls.removeEventListener('change', this.handleControlsChange);
     this.detachGizmoSafely();
     this.transformControls.dispose();
     this.controls.dispose();

@@ -12,6 +12,7 @@ OpenAnato 是一款在浏览器中直接运行的开源 3D 人体解剖学、运
 - **在线体验 (GitHub Pages):** <https://hobby-programmer-5000.github.io/open-anato/>
 - **本地离线运行:** 下载仓库后直接用浏览器打开 [`docs/index.html`](docs/index.html)
 - **生物组织光学与超写实渲染研究报告:** [`HYPERREALISM_RESEARCH.md`](HYPERREALISM_RESEARCH.md) · [`docs/hyperrealism-report.html`](docs/hyperrealism-report.html)
+- **WebGL 2.0 优化与速写护眼人因报告:** [`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md) · [`docs/optimization-report.html`](docs/optimization-report.html)
 
 ---
 
@@ -40,6 +41,7 @@ OpenAnato 是一款在浏览器中直接运行的开源 3D 人体解剖学、运
 | **Phase 5 — 74-DOF 动作播放器与 Colab GPU 流程** | 实现 Catmull-Rom 60Hz+ 插值播放器、`.openanato-motion.json` 格式、[`colab/OpenAnato_Colab_Motion_Pipeline.ipynb`](colab/OpenAnato_Colab_Motion_Pipeline.ipynb)（Track 1–4）及 [`colab/openanato_retarget.py`](colab/openanato_retarget.py)。 |
 | **Phase 6 — NVIDIA `GEM-X` 提取、目视 RLAIF 修复与 `CyclicMotion74VAE` 重训练** | 针对 Chrome 逐帧目视审查中发现的深蹲髋关节 `90°` 万向节死锁，将髋关节旋转顺序改为 ISB 标准 `XZY`（单元测试误差 `0.0°`），并修正 SOMA-77 `HeadEnd` 颅骨朝向与肘伸直时的连续肩旋转插值。移除存在畸变的单目 `RTMW3D` 6 段与旧版 `VAE`，内置 **NVIDIA `GEM-X` 5 段**（深蹲、硬拉、推举、引体向上、俯身划船）及在 Colab T4 GPU 上基于该数据重新训练的 **循环 1D-Conv `CyclicMotion74VAE` 2 段**（`loss 0.00488`，循环接缝 `≤ 1.2°`），并完成 Chrome `file:///` 全量视觉验证。 |
 | **Phase 7 — 多层生物组织光学 · 柔光箱 HDRI · 深度重建 GTAO 超写实渲染** | 基于生物医学光学常数（$n \approx 1.38\text{--}1.55$）实现多层组织着色器（`AnatomicalTissueShader.ts`），为 `body.glb` 全部 826 个无贴图网格赋予无 UV 三维肌纤维条纹、羽毛状肌腱移行部（MTJ）、湿润肌外膜双瓣 GGX 高光（$F_0 = 0.0272$）、血红蛋白次表面散射、哈弗斯皮质骨/松质骨、透明软骨及写实皮肤（`skin`）SSS；结合 3 种程序化柔光箱 HDRI（`AnatomicalStudioEnvironment.ts`）、`2048×2048` `PCFSoftShadowMap` 地面阴影捕手与 4x MSAA 单通道深度重建 `GTAOShader` + 泊松降噪 + 血红蛋白多次反弹 AO + **Khronos PBR Neutral** 色调映射（`AnatomicalPostProcessor.ts`），通过 30/30 单元测试与 Chrome WebGL 2.0 四大模式零错误 E2E 验证。 |
+| **Phase 8 — WebGL 2.0 按需渲染优化与护眼速写工作室改造** | 引入按需渲染（`needsRender`）与后台标签页暂停（静止状态 GPU 绘制归零）、脏标记阴影缓存（`shadowMap.autoUpdate = false`）、2.4M px 动态 DPR 预算、0.60× 双边 GTAO 与片内 Rec.709 灰度、共享噪声优化（`88 → 32` 次查询，`-64%`）及拾取缓存；为速写模式配备 **中性灰 N5 · 素描纸 · 炭灰** 三种护眼背景、线性反照率校准与低饱和哑光界面，通过 32/32 单元测试与 Chrome E2E 零错误验证（[`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md)）。 |
 
 ---
 

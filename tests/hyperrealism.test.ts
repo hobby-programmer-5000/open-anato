@@ -15,12 +15,13 @@ import {
   patchMuscleMaterialWithBiomechanicalDQS,
   WRAP_SLOT,
 } from '../src/engine/AnatomicalMuscleShader';
-import { ATMOSPHERE_PRESETS, populatePhotorealStudioFloor } from '../src/engine/AnatomicalStudioEnvironment';
+import { ATMOSPHERE_PRESETS, populatePhotorealStudioFloor, setStudioFloorBackdrop } from '../src/engine/AnatomicalStudioEnvironment';
+import { computeOptimalPixelRatio } from '../src/engine/AnatomicalPostProcessor';
 import { buildAnatomicalRigFromBodyGltf } from '../src/engine/AnatomicalRigBuilder';
 import { createNeutralDofMap } from '../src/data/articulationDb';
 import { UI_STRINGS } from '../src/i18n/uiStrings';
 import { LANG_OPTIONS } from '../src/i18n/types';
-import type { StudioAtmosphere } from '../src/types/anatomy';
+import type { CroquisBackdrop, StudioAtmosphere } from '../src/types/anatomy';
 
 function countBalancedDelimiters(src: string): { braces: number; parens: number } {
   let braces = 0;
@@ -245,5 +246,46 @@ describe('Hyperrealism tissue optics, shaders & studio environment contracts', (
         assert.ok(UI_STRINGS[opt.code].shaderLabels.skin.trim().length > 0);
       }
     }
+  });
+
+  it('caps framebuffer pixel budget via computeOptimalPixelRatio without dropping below 1x DPR', () => {
+    // Standard 1280x720 @ 1.5x stays native (1280*720*2.25 = 2.07M <= 2.4M)
+    assert.equal(computeOptimalPixelRatio(1.5, 1280, 720), 1.5);
+    // 2560x1440 @ 2x would be 14.7M px; must be clamped to stay within 2.4M px budget while >= 1
+    const qhd = computeOptimalPixelRatio(2, 2560, 1440);
+    assert.ok(qhd >= 1 && qhd < 2, `Expected QHD DPR clamp in [1, 2), got ${qhd}`);
+    // 1920x1080 @ 2x -> clamped cleanly so total pixels <= 2.4M (+ float rounding epsilon)
+    const fhd = computeOptimalPixelRatio(2, 1920, 1080);
+    assert.ok(fhd > 1 && fhd < 2, `Expected FHD DPR clamp in (1, 2), got ${fhd}`);
+    assert.ok(1920 * fhd * 1080 * fhd <= 2_400_005);
+    // Invalid / extreme inputs safely clamp to [1, 2]
+    assert.equal(computeOptimalPixelRatio(NaN, 1280, 720), 1);
+    assert.equal(computeOptimalPixelRatio(4, 600, 400), 2);
+  });
+
+  it('verifies eye-ergonomic croquis backdrops, 5-language labels, and shared-noise shader consolidation', () => {
+    const floorGrp = new THREE.Group();
+    const handles = populatePhotorealStudioFloor(floorGrp);
+
+    setStudioFloorBackdrop(handles, 'paper');
+    const paperAlpha = handles.pedestalMat.uniforms.uBaseAlpha.value;
+    setStudioFloorBackdrop(handles, 'neutral');
+    const neutralAlpha = handles.pedestalMat.uniforms.uBaseAlpha.value;
+    setStudioFloorBackdrop(handles, 'charcoal');
+    const charcoalAlpha = handles.pedestalMat.uniforms.uBaseAlpha.value;
+    assert.ok(paperAlpha < neutralAlpha && neutralAlpha < charcoalAlpha, 'Floor pedestal alpha should step gently from paper < neutral < charcoal');
+
+    for (const bk of ['neutral', 'paper', 'charcoal'] as CroquisBackdrop[]) {
+      for (const opt of LANG_OPTIONS) {
+        assert.ok(UI_STRINGS[opt.code].sectionBackdrop.trim().length > 0);
+        assert.ok(UI_STRINGS[opt.code].backdropLabels[bk].trim().length > 0);
+      }
+    }
+
+    // Confirm muscle-proced uses shared oaFbm2 instead of redundant 3x oaFbm3 calls
+    const muscleChunks = buildTissueFragmentChunks('muscle-proced');
+    assert.ok(muscleChunks.colorAndRoughnessChunk.includes('oaFbm2('));
+    assert.ok(!muscleChunks.colorAndRoughnessChunk.includes('oaFbm3('));
+    assert.ok(!muscleChunks.normalPerturbChunk.includes('oaFbm3('));
   });
 });
