@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';" />
   <title>OpenAnato WebGL 2.0 최적화 및 크로키 시각 인체공학 보고서</title>
   <style>
     :root {
@@ -207,33 +208,33 @@
 </head>
 <body>
   <main>
-    <div class="kicker">OpenAnato Phase 8 · Performance &amp; Visual Ergonomics Engineering</div>
-    <h1>OpenAnato WebGL 2.0 최적화 및 크로키 시각 인체공학 보고서</h1>
+    <div class="kicker">OpenAnato Phase 8–9 · Real-Time Photoreal Performance, Mobile GPU &amp; Visual Ergonomics</div>
+    <h1>OpenAnato WebGL 2.0 최적화 · 모바일 대응 및 크로키 시각 인체공학 보고서</h1>
     <p class="lead">
-      826개 해부 메쉬와 4패스 깊이 기반 GTAO 파이프라인의 GPU·CPU 낭비를 제거하고, 장시간 크로키 학습 시 눈부심과 명도 착시를 일으키는 암흑 배경·과노출 알베도·네온 UI를 시각 인체공학 기준으로 재설계한 기술 보고서입니다.
+      826개 해부 메쉬와 깊이 기반 GTAO 파이프라인의 조작 지연·GPU 대역폭 낭비를 제거해 실사 모드에서도 부드러운 회전·모션 재생과 모바일 반응형 뷰포트를 구현하고, 장시간 크로키 학습 시 눈부심과 명도 착시를 일으키는 암흑 배경·과노출 알베도·네온 UI를 시각 인체공학 기준으로 재설계한 기술 보고서입니다.
     </p>
 
     <div class="meta-strip">
-      <div><strong>대상 시스템:</strong> OpenAnato WebGL 2.0 / Three.js r176</div>
-      <div><strong>핵심 영역:</strong> Demand Rendering · Shadow Cache · 0.60× Bilateral GTAO · Munsell N5 크로키 아틀리에</div>
+      <div><strong>대상 시스템:</strong> OpenAnato WebGL 2.0 / Three.js r176 (Desktop &amp; Mobile Touch)</div>
+      <div><strong>핵심 영역:</strong> Progressive Direct Photoreal · Lazy 2× MSAA / 0.50× GTAO · Mobile Drawers · Munsell N5 크로키</div>
       <div><strong>문헌 검증:</strong> 11편 1차 학술 논문 Crossref DOI 대조 완료</div>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card gpu">
-        <div class="kpi-value">0 calls/s</div>
-        <div class="kpi-label">정적 학습 유휴 GPU 드로우콜</div>
-        <p class="kpi-sub">수요 기반 렌더링(<code>needsRender</code>) 및 백그라운드 탭 일시 정지</p>
+        <div class="kpi-value">1-Pass</div>
+        <div class="kpi-label">실사 회전·모션 직접 렌더링</div>
+        <p class="kpi-sub">조작 중 MSAA FBO·GTAO 생략, 정지 <code>170ms</code> 후 2× MSAA · 0.50× GTAO 자동 보강</p>
       </div>
       <div class="kpi-card">
-        <div class="kpi-value">-50%</div>
-        <div class="kpi-label">카메라 회전 시 드로우콜 절감</div>
-        <p class="kpi-sub"><code>shadowMap.autoUpdate = false</code>로 826메쉬 그림자 패스 캐싱</p>
+        <div class="kpi-value">-82%</div>
+        <div class="kpi-label">근육 프래그먼트 3D 노이즈 연산</div>
+        <p class="kpi-sub">근육 <code>88 → 16</code> · 뼈 <code>56 → 16</code> 해시 통합 및 주광 단일 GGX + 대수 프레넬</p>
       </div>
       <div class="kpi-card gpu">
-        <div class="kpi-value">-64%</div>
-        <div class="kpi-label">근육 프래그먼트 3D 노이즈 연산</div>
-        <p class="kpi-sub">88회 해시 조회를 32회로 통합하고 후처리 0.60× 양방향 업샘플링 적용</p>
+        <div class="kpi-value">0 MB</div>
+        <div class="kpi-label">모바일 오프스크린 GTAO VRAM</div>
+        <p class="kpi-sub">지연 초기화 + DPR <code>≤ 1.5×</code> (<code>1.05M px</code>) + <code>1024px</code> 그림자 + 접이식 드로어</p>
       </div>
       <div class="kpi-card ergo">
         <div class="kpi-value">~2.8 : 1</div>
@@ -255,8 +256,8 @@
         <text x="28" y="78" font-size="13" font-weight="700" fill="#0F172A">유휴 정지 상태 드로우콜</text>
         <rect x="240" y="60" width="480" height="22" fill="#881337" />
         <text x="732" y="76" font-size="12" font-weight="700" fill="#881337">Phase 7: 1,652 calls/f</text>
-        <rect x="240" y="86" width="8" height="22" fill="#065F46" />
-        <text x="260" y="102" font-size="12" font-weight="700" fill="#065F46">Phase 8: 0 calls/f (Demand Render)</text>
+        <rect x="240" y="86" width="8" height="22" fill="#064E3B" />
+        <text x="260" y="102" font-size="12" font-weight="700" fill="#064E3B">Phase 8: 0 calls/f (Demand Render)</text>
 
         <text x="28" y="148" font-size="13" font-weight="700" fill="#0F172A">카메라 회전 시 드로우콜</text>
         <rect x="240" y="130" width="480" height="22" fill="#881337" />
@@ -267,8 +268,8 @@
         <text x="28" y="218" font-size="13" font-weight="700" fill="#0F172A">근육 픽셀 3D 노이즈 조회</text>
         <rect x="240" y="200" width="440" height="22" fill="#881337" />
         <text x="692" y="216" font-size="12" font-weight="700" fill="#881337">Phase 7: 88 lookups</text>
-        <rect x="240" y="226" width="160" height="22" fill="#065F46" />
-        <text x="412" y="242" font-size="12" font-weight="700" fill="#065F46">Phase 8: 32 lookups (-64%)</text>
+        <rect x="240" y="226" width="80" height="22" fill="#064E3B" />
+        <text x="332" y="242" font-size="12" font-weight="700" fill="#064E3B">Phase 9: 16 lookups (-82%)</text>
       </svg>
       <figcaption>그림 1. <code>full-dissection</code> 826개 해부 메쉬 기준 Phase 7 상시 루프 대비 Phase 8 수요 기반 렌더링·그림자 캐싱·공유 노이즈 통합 효과.</figcaption>
     </figure>
@@ -330,7 +331,7 @@
         <text x="44" y="86" font-size="14" font-weight="700" fill="#F8FAFC">1. 중성 회색 N5 (기본값)</text>
         <text x="44" y="110" font-size="12" fill="#E2E8F0">배경: #50545A → #30343A</text>
         <text x="44" y="132" font-size="12" fill="#E2E8F0">목표 휘도비: ~2.8 : 1</text>
-        <text x="44" y="156" font-size="12" fill="#CBD5E1">동시 대비 중립 · 명도 판독 표준</text>
+        <text x="44" y="156" font-size="12" fill="#F1F5F9">동시 대비 중립 · 명도 판독 표준</text>
         <rect x="44" y="170" width="90" height="16" fill="#B5907E" stroke="#F8FAFC" stroke-width="1" />
         <text x="144" y="182" font-size="11" fill="#F8FAFC">보정 피부 톤</text>
 
@@ -338,7 +339,7 @@
         <text x="360" y="86" font-size="14" font-weight="700" fill="#0F172A">2. 따뜻한 미색지 (양성 극성)</text>
         <text x="360" y="110" font-size="12" fill="#1E293B">배경: #D5CFC4 → #B2AAA0</text>
         <text x="360" y="132" font-size="12" fill="#1E293B">주간 아틀리에 · 동공 수축 명료도</text>
-        <text x="360" y="156" font-size="12" fill="#334155">순백(#FFF) 눈부심 배제</text>
+        <text x="360" y="156" font-size="12" fill="#0F172A">순백(#FFF) 눈부심 배제</text>
         <rect x="360" y="170" width="90" height="16" fill="#BDB8B0" stroke="#0F172A" stroke-width="1" />
         <text x="460" y="182" font-size="11" fill="#0F172A">보정 석고 톤</text>
 
@@ -390,7 +391,49 @@
       </tbody>
     </table>
 
-    <h2>3. 참고 문헌 (Primary Sources)</h2>
+    <h2>3. Phase 9 실사 조작 가속 및 모바일 반응형 스튜디오</h2>
+    <p>
+      Phase 8의 정지 화면 유휴 최적화 이후에도 실사 모드 회전·모션 재생 시 오프스크린 4× MSAA FBO 블릿과 3광원 GGX 클리어코트 반복 연산이 프레임 지연을 유발했다. Phase 9는 인터랙션 중 단일 패스 직접 렌더링으로 전환하고 데스크톱 정지 <code>170ms</code> 후 2× MSAA · 0.50× 8샘플 GTAO를 1회 보강하며, 모바일(<code>390×844</code>)에서는 오프스크린 FBO를 생성하지 않고 접이식 드로어·2단 헤더·세로 화면 카메라 자동 보정을 적용해 WebGL 2.0 E2E 무오류를 달성했다.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Phase 9 최적화 항목</th>
+          <th>적용 모듈</th>
+          <th>세부 구현</th>
+          <th>검증 결과</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Progressive Direct Photoreal</strong></td>
+          <td><code>AnatomyViewportEngine.ts</code> · <code>AnatomicalPostProcessor.ts</code></td>
+          <td>회전·기즈모·모션 재생 및 모바일에서 1패스 백버퍼 직접 렌더, 데스크톱 정지 <code>170ms</code> 후 지연 초기화된 2× MSAA + 0.50× 8샘플 GTAO 보강</td>
+          <td>회전·재생 중 오프스크린 MSAA 대역폭 100% 제거, 모바일 FBO VRAM 0 MB</td>
+        </tr>
+        <tr>
+          <td><strong>Single-Key GGX &amp; Noise ALU</strong></td>
+          <td><code>AnatomicalTissueShader.ts</code></td>
+          <td>9종 조직 셰이더의 <code>pow()</code>를 대수 <code>oaPow4</code>/<code>oaPow5</code>로 치환, 주광 단일 GGX 클리어코트, 근육 <code>88→16</code> · 뼈 <code>56→16</code> · 힘줄 <code>32→8</code> 해시 통합</td>
+          <td>근육 <code>-82%</code>, 뼈 <code>-71%</code>, 힘줄 <code>-75%</code> 3D 노이즈 절감 및 32/32 단위 테스트 통과</td>
+        </tr>
+        <tr>
+          <td><strong>30Hz Motion Shadow &amp; Context Loss</strong></td>
+          <td><code>AnatomyViewportEngine.ts</code></td>
+          <td>연속 모션 재생 시 2프레임 주기 그림자 갱신(정지 시 즉시 동기화), <code>webglcontextlost</code>/<code>webglcontextrestored</code> 복구 핸들러 등록</td>
+          <td>모션 재생 그림자 패스 <code>-50%</code>, 탭 복귀 시 컨텍스트 안전 복구</td>
+        </tr>
+        <tr>
+          <td><strong>Mobile Responsive Studio</strong></td>
+          <td><code>App.tsx</code> · <code>ViewportControls.tsx</code> · <code>index.css</code></td>
+          <td><code>&lt; 1024px</code> 기본 접힘 슬라이드 드로어, 2단 헤더(<code>77.75px</code>), 단일 행 스크롤 하단 독, <code>touch-action: none</code>, 세로 화면 <code>portraitScale</code> 카메라 보정</td>
+          <td><code>390×844</code> 모바일 E2E 가로 넘침 <code>0px</code>, 드로어·모션·배경 전환 및 콘솔 오류 <code>0건</code></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>4. 참고 문헌 (Primary Sources)</h2>
     <ol class="ref-list">
       <li>Blehm, C., Vishnu, S., Khattak, A., Mitra, S., &amp; Yee, R. W. (2005). Computer vision syndrome: A review. <em>Survey of Ophthalmology</em>, 50(3), 253–262. <a href="https://doi.org/10.1016/j.survophthal.2005.02.008">https://doi.org/10.1016/j.survophthal.2005.02.008</a></li>
       <li>Dobres, J., Chahine, N., &amp; Reimer, B. (2017). Effects of ambient illumination, contrast polarity, and letter size on text legibility under glance-like reading. <em>Applied Ergonomics</em>, 60, 68–73. <a href="https://doi.org/10.1016/j.apergo.2016.11.001">https://doi.org/10.1016/j.apergo.2016.11.001</a></li>

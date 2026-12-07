@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Film, Keyboard, Loader2, Pause, Play, RotateCcw, ShieldCheck, SkipForward, Timer, X } from 'lucide-react';
+import { AlertTriangle, Film, Keyboard, Loader2, PanelLeft, Pause, Play, RotateCcw, ShieldCheck, SkipForward, SlidersHorizontal, Timer, X } from 'lucide-react';
 import { AnatomyViewportEngine } from './engine/AnatomyViewportEngine';
 import {
   AnatomicalDofMap,
@@ -285,6 +285,8 @@ export function App() {
   const [leftTab, setLeftTab] = useState<LeftTabKey>('explore');
   const [activeKinesiology, setActiveKinesiology] = useState<KinesiologyPreset | null>(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
+  // Responsive mobile/tablet (< 1024px) panel drawer so 3D figure stays ~80% unobstructed on phones
+  const [mobileDrawer, setMobileDrawer] = useState<'none' | 'left' | 'right'>('none');
 
   // ===================== POSE & CROQUIS STUDIO STATE =====================
   const initialPose = useMemo(
@@ -520,6 +522,11 @@ export function App() {
     setSelectedItem(item);
     if (item) {
       setNoteDraftStructure(item);
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setMobileDrawer('right');
+      }
+    } else if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileDrawer((prev) => (prev === 'right' ? 'none' : prev));
     }
   }, []);
 
@@ -615,6 +622,7 @@ export function App() {
   const handleAtlasModeChange = useCallback((mode: AtlasMode) => {
     atlasModeRef.current = mode;
     setAtlasMode(mode);
+    setMobileDrawer('none');
     setLoadError(null);
     setSelectedItem(null);
     setIsolatedUid(null);
@@ -1657,9 +1665,20 @@ export function App() {
       ? 'rgba(136, 72, 62, 0.38)'
       : 'rgba(200, 169, 110, 0.42)';
 
+  const hasRightInspector =
+    atlasMode === 'pose-studio' || atlasMode === 'articulation' || Boolean(selectedItem);
+  const mobileLeftCls =
+    mobileDrawer === 'left'
+      ? 'fixed inset-y-0 left-0 z-30 flex w-[min(90vw,344px)] p-2 pt-[130px] pb-[64px] pointer-events-none lg:static lg:inset-auto lg:z-auto lg:w-auto lg:h-full lg:p-0'
+      : 'hidden lg:flex lg:h-full';
+  const mobileRightCls =
+    mobileDrawer === 'right'
+      ? 'fixed inset-y-0 right-0 z-30 flex justify-end w-[min(90vw,348px)] p-2 pt-[130px] pb-[64px] pointer-events-none lg:static lg:inset-auto lg:z-auto lg:w-auto lg:h-full lg:p-0'
+      : 'hidden lg:flex lg:h-full';
+
   return (
     <div
-      className={`relative w-screen h-screen overflow-hidden select-none transition-colors duration-300 ${viewportBgClass}`}
+      className={`relative w-screen h-[100dvh] overflow-hidden select-none transition-colors duration-300 ${viewportBgClass}`}
       onDragEnter={(e) => {
         if (Array.from(e.dataTransfer.types).includes('Files')) {
           e.preventDefault();
@@ -1689,11 +1708,11 @@ export function App() {
           </div>
         </div>
       )}
-      {/* Full-bleed 3D WebGL Viewport (hardware Rec.709 grayscale in post-processor; clean CSS fallback when Photoreal OFF) */}
+      {/* Full-bleed 3D WebGL Viewport (clean unclipped Rec.709 grayscale works across direct, settled & mobile paths) */}
       <div
         ref={viewportRef}
         className="absolute inset-0 w-full h-full transition-[filter] duration-200"
-        style={grayscaleStudy && !hyperrealEnabled ? { filter: 'grayscale(1)' } : undefined}
+        style={grayscaleStudy ? { filter: 'grayscale(1)' } : undefined}
       />
 
       {/* 2D Art Composition Guide Overlay (low-glare adaptive contrast strokes) */}
@@ -1870,181 +1889,248 @@ export function App() {
       )}
 
       {/* Floating UI Overlay Shell */}
-      <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 gap-3">
-        {/* Top Header */}
-        <TopHeaderBar
-          lang={lang}
-          onLangChange={setLang}
-          atlasMode={atlasMode}
-          onAtlasModeChange={handleAtlasModeChange}
-          onOpenAbout={() => setShowAboutModal(true)}
-          structureCount={items.length}
-          hyperrealEnabled={hyperrealEnabled}
-          onToggleHyperreal={() => setHyperrealEnabled((v) => !v)}
-          studioAtmosphere={studioAtmosphere}
-          onStudioAtmosphereChange={setStudioAtmosphere}
-        />
+      <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3 safe-bottom gap-2 sm:gap-3">
+        {/* Top Header (kept above mobile drawer scrim at z-30 inside the same stacking context) */}
+        <div className="relative z-30 pointer-events-none">
+          <TopHeaderBar
+            lang={lang}
+            onLangChange={setLang}
+            atlasMode={atlasMode}
+            onAtlasModeChange={handleAtlasModeChange}
+            onOpenAbout={() => setShowAboutModal(true)}
+            structureCount={items.length}
+            hyperrealEnabled={hyperrealEnabled}
+            onToggleHyperreal={() => setHyperrealEnabled((v) => !v)}
+            studioAtmosphere={studioAtmosphere}
+            onStudioAtmosphereChange={setStudioAtmosphere}
+          />
+        </div>
+
+        {/* Mobile/Tablet Compact Drawer Toggle Strip (< 1024px) */}
+        <div className="relative z-30 flex lg:hidden items-center justify-between gap-2 pointer-events-none">
+          <button
+            onClick={() => setMobileDrawer((prev) => (prev === 'left' ? 'none' : 'left'))}
+            aria-expanded={mobileDrawer === 'left'}
+            className={`pointer-events-auto glass-chip px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg transition ${
+              mobileDrawer === 'left' ? 'text-white border-stone-400/70' : 'text-slate-200'
+            }`}
+          >
+            {mobileDrawer === 'left' ? <X className="w-3.5 h-3.5" /> : <PanelLeft className="w-3.5 h-3.5" />}
+            <span>{t.mobilePanelLibrary}</span>
+          </button>
+
+          {hasRightInspector && (
+            <button
+              onClick={() => setMobileDrawer((prev) => (prev === 'right' ? 'none' : 'right'))}
+              aria-expanded={mobileDrawer === 'right'}
+              className={`pointer-events-auto glass-chip px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg transition ${
+                mobileDrawer === 'right' ? 'text-white border-stone-400/70' : 'text-slate-200'
+              }`}
+            >
+              {mobileDrawer === 'right' ? <X className="w-3.5 h-3.5" /> : <SlidersHorizontal className="w-3.5 h-3.5" />}
+              <span>
+                {atlasMode === 'pbr-muscles' || atlasMode === 'full-dissection'
+                  ? t.mobilePanelDetail
+                  : t.mobilePanelInspector}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Mobile/Tablet Backdrop Scrim (inside Overlay Shell at z-20 so z-30 drawers stay crisp & clickable above it) */}
+        {mobileDrawer !== 'none' && (
+          <div
+            className="fixed inset-0 z-20 bg-black/45 backdrop-blur-[2px] pointer-events-auto lg:hidden"
+            onClick={() => setMobileDrawer('none')}
+          />
+        )}
 
         {/* Middle Row */}
         {atlasMode === 'pose-studio' ? (
           <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
-            <PoseStudioSidebar
-              lang={lang}
-              activePose={activePose}
-              selectedCategory={poseCategory}
-              onCategoryChange={setPoseCategory}
-              onSelectPose={(p) => handleSelectPose(p)}
-              onRandomPose={() => handleRandomPose(true)}
-              croquisActive={croquis.active}
-              onStartCroquis={handleStartCroquis}
-              onStopCroquis={() => setCroquis((prev) => ({ ...prev, active: false }))}
-            />
-            <PoseStudioInspector
-              lang={lang}
-              activePose={activePose}
-              gender={mannequinGender}
-              onGenderChange={handleMannequinGender}
-              shader={mannequinShader}
-              onShaderChange={handleMannequinShader}
-              backdrop={croquisBackdrop}
-              onBackdropChange={setCroquisBackdrop}
-              mirrored={poseMirrored}
-              onToggleMirror={handleToggleMirror}
-              showSkeleton={showPoseSkeleton}
-              onToggleSkeleton={handleTogglePoseSkeleton}
-              grayscale={grayscaleStudy}
-              onToggleGrayscale={() => setGrayscaleStudy((v) => !v)}
-              guideOverlay={guideOverlay}
-              onGuideOverlayChange={setGuideOverlay}
-              fov={fov}
-              onFovChange={handleFovChange}
-              lighting={lighting}
-              onLightingChange={handleLightingChange}
-              tweaks={poseTweaks}
-              onTweaksChange={handlePoseTweaksChange}
-              onResetTweaks={() => handlePoseTweaksChange(DEFAULT_TWEAKS)}
-              onCapturePng={handleCapturePng}
-            />
+            <div className={mobileLeftCls}>
+              <PoseStudioSidebar
+                lang={lang}
+                activePose={activePose}
+                selectedCategory={poseCategory}
+                onCategoryChange={setPoseCategory}
+                onSelectPose={(p) => {
+                  handleSelectPose(p);
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) setMobileDrawer('none');
+                }}
+                onRandomPose={() => handleRandomPose(true)}
+                croquisActive={croquis.active}
+                onStartCroquis={(sec) => {
+                  handleStartCroquis(sec);
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) setMobileDrawer('none');
+                }}
+                onStopCroquis={() => setCroquis((prev) => ({ ...prev, active: false }))}
+              />
+            </div>
+            <div className={mobileRightCls}>
+              <PoseStudioInspector
+                lang={lang}
+                activePose={activePose}
+                gender={mannequinGender}
+                onGenderChange={handleMannequinGender}
+                shader={mannequinShader}
+                onShaderChange={handleMannequinShader}
+                backdrop={croquisBackdrop}
+                onBackdropChange={setCroquisBackdrop}
+                mirrored={poseMirrored}
+                onToggleMirror={handleToggleMirror}
+                showSkeleton={showPoseSkeleton}
+                onToggleSkeleton={handleTogglePoseSkeleton}
+                grayscale={grayscaleStudy}
+                onToggleGrayscale={() => setGrayscaleStudy((v) => !v)}
+                guideOverlay={guideOverlay}
+                onGuideOverlayChange={setGuideOverlay}
+                fov={fov}
+                onFovChange={handleFovChange}
+                lighting={lighting}
+                onLightingChange={handleLightingChange}
+                tweaks={poseTweaks}
+                onTweaksChange={handlePoseTweaksChange}
+                onResetTweaks={() => handlePoseTweaksChange(DEFAULT_TWEAKS)}
+                onCapturePng={handleCapturePng}
+              />
+            </div>
           </div>
         ) : atlasMode === 'articulation' ? (
           <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
-            <ArticulationSidebar
-              lang={lang}
-              dofs={articulationDofs}
-              options={articulationOpts}
-              selectedBone={articulationSelectedBone}
-              muscleContractions={muscleContractions}
-              muscleSide={muscleSide}
-              activePresetId={activeArticulationPresetId}
-              customPoses={customArticulationPoses}
-              importedMotions={importedMotions}
-              activeMotionClip={activeMotionClip}
-              motionPlaying={motionPlaying}
-              motionSpeed={motionSpeed}
-              motionLoop={motionLoop}
-              motionMirrored={motionMirrored}
-              motionImportNotice={motionImportNotice}
-              openTabSignal={articulationTabSignal}
-              onDofChange={handleArticulationDofChange}
-              onBatchDofChange={handleArticulationBatchDofChange}
-              onOptionsChange={handleArticulationOptsChange}
-              onSelectBone={(bId) => setArticulationSelectedBone(bId)}
-              onMuscleSideChange={setMuscleSide}
-              onMuscleContractionChange={handleMuscleContractionChange}
-              onHoverMuscle={setHoveredMuscleId}
-              onResetMuscles={handleResetMuscles}
-              onApplyPreset={handleApplyArticulationPreset}
-              onMirror={handleArticulationMirror}
-              onResetAll={handleResetArticulationAll}
-              onSaveCustomPose={handleSaveCustomArticulationPose}
-              onLoadCustomPose={handleLoadCustomArticulationPose}
-              onDeleteCustomPose={handleDeleteCustomArticulationPose}
-              onImportCustomPoses={handleImportCustomArticulationPoses}
-              onSelectMotionClip={handleSelectMotionClip}
-              onStopMotionClip={handleStopMotionClip}
-              onToggleMotionPlay={handleToggleMotionPlay}
-              onMotionSpeedChange={handleMotionSpeedChange}
-              onToggleMotionLoop={handleToggleMotionLoop}
-              onToggleMotionMirror={handleToggleMotionMirror}
-              onImportMotionClips={handleImportMotionClips}
-              onDeleteImportedMotion={handleDeleteImportedMotion}
-              onMotionImportError={(msg) => setMotionImportNotice({ ok: false, text: msg })}
-              onSaveCurrentMotionFrameAsPose={handleSaveCurrentMotionFrameAsPose}
-            />
-            <ArticulationInspector
-              lang={lang}
-              dofs={articulationDofs}
-              options={articulationOpts}
-              selectedBone={articulationSelectedBone}
-              telemetry={articulationTelemetry}
-              pinnedMuscleId={pinnedMuscleId}
-              onSelectBone={(bId) => setArticulationSelectedBone(bId)}
-              onFocusBone={(bId) => engineRef.current?.focusArticulationBone(bId)}
-              onDofChange={handleArticulationDofChange}
-              onResetJoint={handleResetArticulationJoint}
-              onOptionsChange={handleArticulationOptsChange}
-              onTogglePinMuscle={setPinnedMuscleId}
-              onCapturePng={handleCaptureArticulationPng}
-            />
+            <div className={mobileLeftCls}>
+              <ArticulationSidebar
+                lang={lang}
+                dofs={articulationDofs}
+                options={articulationOpts}
+                selectedBone={articulationSelectedBone}
+                muscleContractions={muscleContractions}
+                muscleSide={muscleSide}
+                activePresetId={activeArticulationPresetId}
+                customPoses={customArticulationPoses}
+                importedMotions={importedMotions}
+                activeMotionClip={activeMotionClip}
+                motionPlaying={motionPlaying}
+                motionSpeed={motionSpeed}
+                motionLoop={motionLoop}
+                motionMirrored={motionMirrored}
+                motionImportNotice={motionImportNotice}
+                openTabSignal={articulationTabSignal}
+                onDofChange={handleArticulationDofChange}
+                onBatchDofChange={handleArticulationBatchDofChange}
+                onOptionsChange={handleArticulationOptsChange}
+                onSelectBone={(bId) => setArticulationSelectedBone(bId)}
+                onMuscleSideChange={setMuscleSide}
+                onMuscleContractionChange={handleMuscleContractionChange}
+                onHoverMuscle={setHoveredMuscleId}
+                onResetMuscles={handleResetMuscles}
+                onApplyPreset={handleApplyArticulationPreset}
+                onMirror={handleArticulationMirror}
+                onResetAll={handleResetArticulationAll}
+                onSaveCustomPose={handleSaveCustomArticulationPose}
+                onLoadCustomPose={handleLoadCustomArticulationPose}
+                onDeleteCustomPose={handleDeleteCustomArticulationPose}
+                onImportCustomPoses={handleImportCustomArticulationPoses}
+                onSelectMotionClip={(clip) => {
+                  handleSelectMotionClip(clip);
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) setMobileDrawer('none');
+                }}
+                onStopMotionClip={handleStopMotionClip}
+                onToggleMotionPlay={handleToggleMotionPlay}
+                onMotionSpeedChange={handleMotionSpeedChange}
+                onToggleMotionLoop={handleToggleMotionLoop}
+                onToggleMotionMirror={handleToggleMotionMirror}
+                onImportMotionClips={handleImportMotionClips}
+                onDeleteImportedMotion={handleDeleteImportedMotion}
+                onMotionImportError={(msg) => setMotionImportNotice({ ok: false, text: msg })}
+                onSaveCurrentMotionFrameAsPose={handleSaveCurrentMotionFrameAsPose}
+              />
+            </div>
+            <div className={mobileRightCls}>
+              <ArticulationInspector
+                lang={lang}
+                dofs={articulationDofs}
+                options={articulationOpts}
+                selectedBone={articulationSelectedBone}
+                telemetry={articulationTelemetry}
+                pinnedMuscleId={pinnedMuscleId}
+                onSelectBone={(bId) => setArticulationSelectedBone(bId)}
+                onFocusBone={(bId) => engineRef.current?.focusArticulationBone(bId)}
+                onDofChange={handleArticulationDofChange}
+                onResetJoint={handleResetArticulationJoint}
+                onOptionsChange={handleArticulationOptsChange}
+                onTogglePinMuscle={setPinnedMuscleId}
+                onCapturePng={handleCaptureArticulationPng}
+              />
+            </div>
           </div>
         ) : (
           <div className="flex-1 flex items-start justify-between gap-3 min-h-0 overflow-hidden">
-            <LeftSidebar
-              lang={lang}
-              activeTab={leftTab}
-              onTabChange={setLeftTab}
-              atlasMode={atlasMode}
-              items={items}
-              selectedUid={selectedItem?.uid || null}
-              hiddenUids={hiddenUids}
-              activeKinesiology={activeKinesiology}
-              onSelectItem={handleSelectItemFromUI}
-              onRestoreHidden={(uid) => setHiddenOrder((prev) => prev.filter((x) => x !== uid))}
-              onRestoreAllHidden={() => setHiddenOrder([])}
-              onSelectKinesiology={handleSelectKinesiology}
-              onSelectMuscleByInfoId={handleSelectByInfoId}
-              quiz={quiz}
-              onStartQuiz={handleStartQuiz}
-              onStopQuiz={() => {
-                setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
-                setQuizFeedback(null);
-              }}
-              onAnswerNameQuiz={handleAnswerNameQuiz}
-              onNextQuizQuestion={handleNextQuizQuestion}
-              onToggleQuizHint={() => setQuiz((prev) => ({ ...prev, showHint: true }))}
-              notes={notes}
-              noteDraftStructure={noteDraftStructure}
-              onClearNoteDraft={() => setNoteDraftStructure(null)}
-              onSaveNote={handleSaveNote}
-              onDeleteNote={(id) => setNotes((prev) => prev.filter((n) => n.id !== id))}
-              onImportNotes={handleImportNotes}
-              onJumpToStructureId={handleSelectByInfoId}
-            />
+            <div className={mobileLeftCls}>
+              <LeftSidebar
+                lang={lang}
+                activeTab={leftTab}
+                onTabChange={setLeftTab}
+                atlasMode={atlasMode}
+                items={items}
+                selectedUid={selectedItem?.uid || null}
+                hiddenUids={hiddenUids}
+                activeKinesiology={activeKinesiology}
+                onSelectItem={(item, focus) => {
+                  handleSelectItemFromUI(item, focus);
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) setMobileDrawer('none');
+                }}
+                onRestoreHidden={(uid) => setHiddenOrder((prev) => prev.filter((x) => x !== uid))}
+                onRestoreAllHidden={() => setHiddenOrder([])}
+                onSelectKinesiology={handleSelectKinesiology}
+                onSelectMuscleByInfoId={handleSelectByInfoId}
+                quiz={quiz}
+                onStartQuiz={handleStartQuiz}
+                onStopQuiz={() => {
+                  setQuiz((prev) => ({ ...prev, active: false, targetItem: null }));
+                  setQuizFeedback(null);
+                }}
+                onAnswerNameQuiz={handleAnswerNameQuiz}
+                onNextQuizQuestion={handleNextQuizQuestion}
+                onToggleQuizHint={() => setQuiz((prev) => ({ ...prev, showHint: true }))}
+                notes={notes}
+                noteDraftStructure={noteDraftStructure}
+                onClearNoteDraft={() => setNoteDraftStructure(null)}
+                onSaveNote={handleSaveNote}
+                onDeleteNote={(id) => setNotes((prev) => prev.filter((n) => n.id !== id))}
+                onImportNotes={handleImportNotes}
+                onJumpToStructureId={handleSelectByInfoId}
+              />
+            </div>
 
             {selectedItem && (
-              <AnatomyPlateCard
-                lang={lang}
-                item={selectedItem}
-                isIsolated={isolatedUid === selectedItem.uid}
-                isBookmarked={isSelectedBookmarked}
-                showForceVector={showForceVector}
-                onClose={() => {
-                  setSelectedItem(null);
-                  setIsolatedUid(null);
-                }}
-                onFocus={() => engineRef.current?.focusItem(selectedItem.uid)}
-                onToggleIsolate={() =>
-                  setIsolatedUid((prev) => (prev === selectedItem.uid ? null : selectedItem.uid))
-                }
-                onHide={handleHideSelected}
-                onToggleBookmark={handleToggleBookmark}
-                onOpenNote={() => {
-                  setNoteDraftStructure(selectedItem);
-                  setLeftTab('notes');
-                }}
-                onToggleForceVector={() => setShowForceVector((v) => !v)}
-                onSelectKinesiology={handleSelectKinesiology}
-              />
+              <div className={mobileRightCls}>
+                <AnatomyPlateCard
+                  lang={lang}
+                  item={selectedItem}
+                  isIsolated={isolatedUid === selectedItem.uid}
+                  isBookmarked={isSelectedBookmarked}
+                  showForceVector={showForceVector}
+                  onClose={() => {
+                    setSelectedItem(null);
+                    setIsolatedUid(null);
+                    setMobileDrawer('none');
+                  }}
+                  onFocus={() => engineRef.current?.focusItem(selectedItem.uid)}
+                  onToggleIsolate={() =>
+                    setIsolatedUid((prev) => (prev === selectedItem.uid ? null : selectedItem.uid))
+                  }
+                  onHide={handleHideSelected}
+                  onToggleBookmark={handleToggleBookmark}
+                  onOpenNote={() => {
+                    setNoteDraftStructure(selectedItem);
+                    setLeftTab('notes');
+                    if (typeof window !== 'undefined' && window.innerWidth < 1024) setMobileDrawer('left');
+                  }}
+                  onToggleForceVector={() => setShowForceVector((v) => !v)}
+                  onSelectKinesiology={handleSelectKinesiology}
+                />
+              </div>
             )}
           </div>
         )}

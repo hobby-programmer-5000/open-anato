@@ -92,15 +92,15 @@ export const TopHeaderBar: React.FC<
 }) => {
   const t = UI_STRINGS[lang];
   return (
-    <header className="glass-panel h-14 px-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 pointer-events-auto overflow-x-auto max-w-full">
+    <header className="glass-panel min-h-11 lg:h-14 px-2 py-1.5 sm:px-2.5 lg:px-3.5 lg:py-0 rounded-2xl shadow-xl flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 lg:gap-2.5 pointer-events-auto max-w-full">
       {/* Brand */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/25 shrink-0">
-          <Dumbbell className="w-4 h-4 text-white" />
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 order-1">
+        <div className="w-6 h-6 sm:w-7 sm:h-7 lg:w-8 lg:h-8 rounded-lg sm:rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/25 shrink-0">
+          <Dumbbell className="w-3 h-3 sm:w-3.5 sm:h-3.5 lg:w-4 lg:h-4 text-white" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-sm font-bold tracking-tight text-white whitespace-nowrap">OpenAnato</h1>
+            <h1 className="text-[11px] sm:text-sm font-bold tracking-tight text-white whitespace-nowrap">OpenAnato</h1>
             <span className="hidden 2xl:inline-block text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 whitespace-nowrap">
               3D Atlas
             </span>
@@ -115,66 +115,66 @@ export const TopHeaderBar: React.FC<
         </div>
       </div>
 
-      {/* Quad Mode Switcher */}
-      <div className="flex items-center bg-slate-950/75 p-1 rounded-xl border border-slate-700/60 gap-1 shrink-0">
+      {/* Quad Mode Switcher (full-width scrollable row on mobile, centered on desktop) */}
+      <div className="order-3 lg:order-2 w-full lg:w-auto flex items-center bg-slate-950/75 p-0.5 sm:p-1 rounded-xl border border-slate-700/60 gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar shrink-0">
         <button
           onClick={() => onAtlasModeChange('pbr-muscles')}
-          className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition ${
+          className={`flex-1 lg:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-[11px] xl:text-xs font-semibold whitespace-nowrap shrink-0 transition ${
             atlasMode === 'pbr-muscles'
               ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Dumbbell className="w-3.5 h-3.5 shrink-0" />
+          <Dumbbell className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>{t.modePbr}</span>
           <span className="hidden 2xl:inline text-[10px] opacity-80">(126)</span>
         </button>
         <button
           onClick={() => onAtlasModeChange('full-dissection')}
-          className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition ${
+          className={`flex-1 lg:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-[11px] xl:text-xs font-semibold whitespace-nowrap shrink-0 transition ${
             atlasMode === 'full-dissection'
               ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Bone className="w-3.5 h-3.5 shrink-0" />
+          <Bone className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>{t.modeFull}</span>
           <span className="hidden 2xl:inline text-[10px] opacity-80">(826)</span>
         </button>
         <button
           onClick={() => onAtlasModeChange('articulation')}
-          className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition ${
+          className={`flex-1 lg:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-[11px] xl:text-xs font-semibold whitespace-nowrap shrink-0 transition ${
             atlasMode === 'articulation'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <Move3d className="w-3.5 h-3.5 shrink-0" />
+          <Move3d className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>{t.modeArticulation}</span>
           <span className="hidden 2xl:inline text-[10px] opacity-80">(64)</span>
         </button>
         <button
           onClick={() => onAtlasModeChange('pose-studio')}
-          className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold whitespace-nowrap transition ${
+          className={`flex-1 lg:flex-none flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 xl:px-2.5 py-1 sm:py-1.5 rounded-lg text-[10.5px] sm:text-[11px] xl:text-xs font-semibold whitespace-nowrap shrink-0 transition ${
             atlasMode === 'pose-studio'
               ? 'bg-stone-200 text-stone-900 shadow-sm'
               : 'text-slate-400 hover:text-slate-100'
           }`}
         >
-          <PersonStanding className="w-3.5 h-3.5 shrink-0" />
+          <PersonStanding className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>{t.modePose}</span>
           <span className="hidden 2xl:inline text-[10px] opacity-80">({POSES_DB.length})</span>
         </button>
       </div>
 
       {/* Right Controls: Photoreal Optics & Studio Atmosphere + 5-Language Medical Switcher + Info */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-1.5 shrink-0">
         <div className="flex items-center bg-slate-950/75 p-0.5 rounded-xl border border-slate-700/60 gap-0.5">
           <button
             onClick={onToggleHyperreal}
             title={t.hyperrealToggleHint}
             aria-pressed={hyperrealEnabled}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
+            className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
               hyperrealEnabled
                 ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50 shadow-sm'
                 : 'text-slate-400 hover:text-slate-100 border border-transparent'
@@ -213,7 +213,7 @@ export const TopHeaderBar: React.FC<
               onClick={() => onLangChange(opt.code)}
               title={`${opt.nativeName} · ${opt.standardRef}`}
               aria-pressed={lang === opt.code}
-              className={`px-1.5 py-1 rounded-lg text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
+              className={`px-1 sm:px-1.5 py-0.5 sm:py-1 rounded-lg text-[9.5px] sm:text-[10px] font-bold tracking-tight whitespace-nowrap transition ${
                 lang === opt.code
                   ? 'bg-sky-500/25 text-sky-200 border border-sky-400/45 shadow-sm'
                   : 'text-slate-400 hover:text-slate-100 border border-transparent'
@@ -226,7 +226,7 @@ export const TopHeaderBar: React.FC<
 
         <button
           onClick={onOpenAbout}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/90 text-slate-300 hover:text-white text-xs border border-slate-700/60 transition whitespace-nowrap shrink-0"
+          className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700/90 text-slate-300 hover:text-white text-xs border border-slate-700/60 transition whitespace-nowrap shrink-0"
           title={t.modalTitle}
           aria-label={t.modalTitle}
         >
@@ -294,7 +294,7 @@ export const BottomStudioDock: React.FC<
       )}
 
       {/* Main Dock */}
-      <div className="glass-panel px-3 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2 pointer-events-auto max-w-[calc(100vw-2rem)]">
+      <div className="glass-panel px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl shadow-2xl flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 pointer-events-auto max-w-[calc(100vw-1.25rem)] sm:max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar">
         {/* Camera Angle Presets */}
         <div className="flex items-center gap-0.5 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
           {(
@@ -491,8 +491,8 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
   const t = UI_STRINGS[lang];
   return (
     <div className="flex flex-col items-center gap-1.5 pointer-events-none">
-      {/* Timeline Scrubber Bar (calm matte atelier dock) */}
-      <div className="glass-panel px-3.5 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2.5 pointer-events-auto max-w-[calc(100vw-2rem)]">
+      {/* Timeline Scrubber Bar (calm matte atelier dock; compact single-row scroll on mobile) */}
+      <div className="glass-panel px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl shadow-2xl flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 sm:gap-2.5 pointer-events-auto max-w-[calc(100vw-1.25rem)] sm:max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar">
         <button
           onClick={onTogglePlay}
           className={`w-8 h-8 rounded-xl flex items-center justify-center transition shrink-0 ${
@@ -506,7 +506,7 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => onStepFrame(-0.04)}
             className="p-1.5 rounded-lg bg-stone-800/80 hover:bg-stone-700 text-stone-300 transition"
@@ -525,8 +525,8 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           </button>
         </div>
 
-        {/* Scrub Slider */}
-        <div className="flex items-center gap-2 min-w-[155px] sm:min-w-[195px]">
+        {/* Scrub Slider (shrink-0 prevents label collision on narrow mobile screens) */}
+        <div className="flex items-center gap-2 shrink-0">
           <input
             type="range"
             min={0}
@@ -534,23 +534,23 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
             step={0.005}
             value={normTime}
             onChange={(e) => onScrub(parseFloat(e.target.value))}
-            className="anato-slider flex-1"
+            className="anato-slider w-24 sm:w-32 shrink-0"
             title={poseName}
           />
-          <span className="text-[10px] font-mono-code text-stone-300 whitespace-nowrap w-20 text-right">
+          <span className="text-[10px] font-mono-code text-stone-300 whitespace-nowrap shrink-0 min-w-[76px] text-right tabular-nums">
             {Math.round(normTime * 100)}% ({(normTime * duration).toFixed(2)}s)
           </span>
         </div>
 
         <button
           onClick={onJumpBestFrame}
-          className="px-2 py-1 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-stone-200 border border-stone-600/60 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
+          className="px-2 py-1 rounded-lg bg-stone-800/90 hover:bg-stone-700 text-stone-200 border border-stone-600/60 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
         >
-          <Sparkles className="w-3 h-3" /> {t.btnBestFrame}
+          <Sparkles className="w-3 h-3 shrink-0" /> {t.btnBestFrame}
         </button>
 
         {/* Speed */}
-        <div className="flex items-center bg-stone-950/70 p-0.5 rounded-lg border border-stone-800">
+        <div className="flex items-center bg-stone-950/70 p-0.5 rounded-lg border border-stone-800 shrink-0">
           {[0.25, 0.5, 1.0].map((sp) => (
             <button
               key={sp}
@@ -564,10 +564,10 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
           ))}
         </div>
 
-        <div className="w-px h-5 bg-stone-700 hidden md:block" />
+        <div className="w-px h-5 bg-stone-700 hidden md:block shrink-0" />
 
         {/* Camera Presets */}
-        <div className="flex items-center gap-0.5 bg-stone-950/60 p-1 rounded-xl border border-stone-800">
+        <div className="flex items-center gap-0.5 bg-stone-950/60 p-1 rounded-xl border border-stone-800 shrink-0">
           {(
             [
               ['front', t.camFront],
@@ -597,14 +597,14 @@ export const PoseTimelineDock: React.FC<PoseTimelineDockProps> = React.memo(({
 
         <button
           onClick={onRandomPose}
-          className="px-2.5 py-1.5 rounded-xl bg-stone-700/85 hover:bg-stone-600 text-stone-100 border border-stone-500/60 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition"
+          className="px-2.5 py-1.5 rounded-xl bg-stone-700/85 hover:bg-stone-600 text-stone-100 border border-stone-500/60 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
         >
-          <Shuffle className="w-3 h-3" /> {t.btnRandomPose}
+          <Shuffle className="w-3 h-3 shrink-0" /> {t.btnRandomPose}
         </button>
 
         <button
           onClick={onResetCamera}
-          className="p-1.5 rounded-xl bg-stone-800/80 hover:bg-stone-700 text-stone-300 border border-stone-700 transition"
+          className="p-1.5 rounded-xl bg-stone-800/80 hover:bg-stone-700 text-stone-300 border border-stone-700 shrink-0 transition"
           title={t.btnReset}
           aria-label={t.btnReset}
         >
@@ -672,7 +672,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = Rea
     <div className="flex flex-col items-center gap-1.5 pointer-events-none">
       {/* Live 74-DOF Motion Timeline Scrubber (shown when a motion clip is active) */}
       {activeMotionClip && (
-        <div className="glass-panel px-3 py-1.5 rounded-2xl shadow-2xl border border-violet-500/40 flex flex-wrap items-center justify-center gap-2 pointer-events-auto max-w-[calc(100vw-2rem)]">
+        <div className="glass-panel px-2.5 sm:px-3 py-1.5 rounded-2xl shadow-2xl border border-violet-500/40 flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 pointer-events-auto max-w-[calc(100vw-1.25rem)] sm:max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar">
           <button
             onClick={onToggleMotionPlay}
             className={`w-7 h-7 rounded-xl flex items-center justify-center shadow-md transition ${
@@ -767,7 +767,7 @@ export const ArticulationBottomDock: React.FC<ArticulationBottomDockProps> = Rea
         </div>
       )}
 
-      <div className="glass-panel px-3 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2 pointer-events-auto max-w-[calc(100vw-2rem)]">
+      <div className="glass-panel px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl shadow-2xl flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 pointer-events-auto max-w-[calc(100vw-1.25rem)] sm:max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar">
         {/* Camera Angle Presets */}
         <div className="flex items-center gap-0.5 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
           {(

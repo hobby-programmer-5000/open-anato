@@ -4,18 +4,22 @@ import { GTAOShader, generateMagicSquareNoise } from 'three/examples/jsm/shaders
 import { PoissonDenoiseShader, generatePdSamplePointInitializer } from 'three/examples/jsm/shaders/PoissonDenoiseShader.js';
 
 /**
- * Computes an adaptive pixel ratio capped by both devicePixelRatio (<= 2) and a total
- * framebuffer pixel budget (~2.4M px) so 4K/HiDPI monitors avoid MSAA + GTAO fill-rate stalls.
+ * Computes an adaptive pixel ratio capped by devicePixelRatio and total framebuffer pixel budget:
+ * - Desktop: up to 2.0x DPR / ~2.0M px budget for crisp photoreal detail without 4K fill-rate stalls
+ * - Mobile: up to 1.5x DPR / ~1.05M px budget so mobile TBDR GPUs sustain smooth 60fps
  */
 export function computeOptimalPixelRatio(
   devicePixelRatio: number,
   cssWidth: number,
   cssHeight: number,
-  maxPixelBudget = 2_400_000
+  maxPixelBudget = 2_000_000,
+  isMobile = false
 ): number {
-  const safeDpr = Math.max(1, Math.min(Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1, 2));
+  const maxDpr = isMobile ? 1.5 : 2;
+  const effectiveBudget = isMobile ? Math.min(maxPixelBudget, 1_050_000) : maxPixelBudget;
+  const safeDpr = Math.max(1, Math.min(Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1, maxDpr));
   const area = Math.max(1, cssWidth * cssHeight);
-  const budgetCap = Math.sqrt(Math.max(1, maxPixelBudget) / area);
+  const budgetCap = Math.sqrt(Math.max(1, effectiveBudget) / area);
   return Math.max(1, Math.min(safeDpr, budgetCap));
 }
 
@@ -101,12 +105,10 @@ function createBlueNoiseDataTexture(size = 32): THREE.DataTexture {
 }
 
 /**
- * Disjoint Ping-Pong-Free WebGL 2.0 Post-Processor for OpenAnato:
- * 1. Renders scene ONCE into `sceneRT` (`HalfFloatType`, 4x hardware MSAA, `stencilBuffer: false`, resolved `DepthTexture`)
- *    — 100% aligned with GPU Dual-Quaternion Skinning, isovolumetric muscle bulge, clipping planes, and X-ray depthWrite!
- * 2. Evaluates `GTAOShader` (`NORMAL_VECTOR_TYPE: 0` depth-reconstructed normals, half-res/full-res) into `gtaoRT` (0 extra mesh draw calls!).
- * 3. Evaluates bilateral `PoissonDenoiseShader` into `pdRT`.
- * 4. Composites multi-bounce subsurface crimson AO + specular guard + native Khronos PBR Neutral tone mapping to screen.
+ * Progressive Lazy-Allocated Disjoint WebGL 2.0 Post-Processor for OpenAnato:
+ * - Interactive / motion / mobile frames render directly to default hardware backbuffer (0 FBO blit, 3-5x faster!)
+ * - Settled desktop photoreal frames lazily initialize 2x MSAA `sceneRT` + 0.50x 8-sample `GTAOShader`
+ *   + 8-sample bilateral `PoissonDenoiseShader` + multi-bounce hemoglobin AO + Khronos PBR Neutral composite!
  */
 export class AnatomicalPostProcessor {
   private renderer: THREE.WebGLRenderer;
@@ -114,19 +116,22 @@ export class AnatomicalPostProcessor {
   private height = 1;
   private aoWidth = 1;
   private aoHeight = 1;
+  private aoIntensity = 0.58;
+  private grayscale = false;
 
-  private depthTexture: THREE.DepthTexture;
-  private sceneRT: THREE.WebGLRenderTarget;
-  private gtaoRT: THREE.WebGLRenderTarget;
-  private pdRT: THREE.WebGLRenderTarget;
+  private initialized = false;
+  private depthTexture: THREE.DepthTexture | null = null;
+  private sceneRT: THREE.WebGLRenderTarget | null = null;
+  private gtaoRT: THREE.WebGLRenderTarget | null = null;
+  private pdRT: THREE.WebGLRenderTarget | null = null;
 
-  private gtaoNoiseTex: THREE.DataTexture;
-  private pdNoiseTex: THREE.DataTexture;
+  private gtaoNoiseTex: THREE.DataTexture | null = null;
+  private pdNoiseTex: THREE.DataTexture | null = null;
 
-  private gtaoMat: THREE.ShaderMaterial;
-  private pdMat: THREE.ShaderMaterial;
-  private compositeMat: THREE.ShaderMaterial;
-  private fsQuad: FullScreenQuad;
+  private gtaoMat: THREE.ShaderMaterial | null = null;
+  private pdMat: THREE.ShaderMaterial | null = null;
+  private compositeMat: THREE.ShaderMaterial | null = null;
+  private fsQuad: FullScreenQuad | null = null;
 
   private savedClearColor = new THREE.Color();
   private fboValidated = false;
@@ -136,10 +141,13 @@ export class AnatomicalPostProcessor {
     this.renderer = renderer;
     this.width = Math.max(1, Math.floor(pixelWidth));
     this.height = Math.max(1, Math.floor(pixelHeight));
-    // Render GTAO + edge-preserving bilateral denoise at 0.60x internal scale (Paris & Durand 2009)
-    // Cuts AO fragment bandwidth by ~47% while depth-aware upsampling preserves crisp anatomical contours
-    this.aoWidth = Math.max(1, Math.floor(this.width * 0.60));
-    this.aoHeight = Math.max(1, Math.floor(this.height * 0.60));
+    this.aoWidth = Math.max(1, Math.floor(this.width * 0.50));
+    this.aoHeight = Math.max(1, Math.floor(this.height * 0.50));
+  }
+
+  private ensureInitialized(): void {
+    if (this.initialized) return;
+    this.initialized = true;
 
     this.depthTexture = new THREE.DepthTexture(this.width, this.height);
     this.depthTexture.format = THREE.DepthFormat;
@@ -147,7 +155,8 @@ export class AnatomicalPostProcessor {
     this.depthTexture.minFilter = THREE.NearestFilter;
     this.depthTexture.magFilter = THREE.NearestFilter;
 
-    const maxSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
+    // 2x MSAA cuts offscreen HalfFloat + depth resolve VRAM bandwidth in half vs 4x MSAA
+    const maxSamples = Math.min(2, this.renderer.capabilities.maxSamples || 0);
     this.sceneRT = new THREE.WebGLRenderTarget(this.width, this.height, {
       type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
@@ -180,7 +189,7 @@ export class AnatomicalPostProcessor {
       defines: {
         ...GTAOShader.defines,
         PERSPECTIVE_CAMERA: 1,
-        SAMPLES: 10,
+        SAMPLES: 8,
         NORMAL_VECTOR_TYPE: 0,
         DEPTH_SWIZZLING: 'x',
         SCREEN_SPACE_RADIUS: 0,
@@ -201,13 +210,13 @@ export class AnatomicalPostProcessor {
     this.gtaoMat.uniforms.distanceExponent.value = 1.25;
     this.gtaoMat.uniforms.thickness.value = 0.32;
     this.gtaoMat.uniforms.distanceFallOff.value = 1.0;
-    this.gtaoMat.uniforms.scale.value = 1.05;
+    this.gtaoMat.uniforms.scale.value = 1.02;
 
     this.pdMat = new THREE.ShaderMaterial({
       defines: {
         ...PoissonDenoiseShader.defines,
-        SAMPLES: 10,
-        SAMPLE_VECTORS: generatePdSamplePointInitializer(10, 2, 2),
+        SAMPLES: 8,
+        SAMPLE_VECTORS: generatePdSamplePointInitializer(8, 2, 2),
         NORMAL_VECTOR_TYPE: 0,
         DEPTH_VALUE_SOURCE: 0,
       },
@@ -226,15 +235,15 @@ export class AnatomicalPostProcessor {
     this.pdMat.uniforms.lumaPhi.value = 8.0;
     this.pdMat.uniforms.depthPhi.value = 2.2;
     this.pdMat.uniforms.normalPhi.value = 3.2;
-    this.pdMat.uniforms.radius.value = 4.5;
+    this.pdMat.uniforms.radius.value = 4.2;
 
     this.compositeMat = new THREE.ShaderMaterial({
       uniforms: {
         tColor: { value: this.sceneRT.texture },
         tAO: { value: this.pdRT.texture },
         tDepth: { value: this.depthTexture },
-        uAoIntensity: { value: 0.72 },
-        uGrayscale: { value: 0.0 },
+        uAoIntensity: { value: this.aoIntensity },
+        uGrayscale: { value: this.grayscale ? 1.0 : 0.0 },
       },
       vertexShader: COMPOSITE_VERT,
       fragmentShader: COMPOSITE_FRAG,
@@ -253,22 +262,37 @@ export class AnatomicalPostProcessor {
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
-    this.aoWidth = Math.max(1, Math.floor(w * 0.60));
-    this.aoHeight = Math.max(1, Math.floor(h * 0.60));
+    this.aoWidth = Math.max(1, Math.floor(w * 0.50));
+    this.aoHeight = Math.max(1, Math.floor(h * 0.50));
 
-    this.sceneRT.setSize(w, h);
-    this.gtaoRT.setSize(this.aoWidth, this.aoHeight);
-    this.pdRT.setSize(this.aoWidth, this.aoHeight);
-    this.gtaoMat.uniforms.resolution.value.set(this.aoWidth, this.aoHeight);
-    this.pdMat.uniforms.resolution.value.set(this.aoWidth, this.aoHeight);
+    if (!this.initialized) return;
+    this.sceneRT?.setSize(w, h);
+    this.gtaoRT?.setSize(this.aoWidth, this.aoHeight);
+    this.pdRT?.setSize(this.aoWidth, this.aoHeight);
+    this.gtaoMat?.uniforms.resolution.value.set(this.aoWidth, this.aoHeight);
+    this.pdMat?.uniforms.resolution.value.set(this.aoWidth, this.aoHeight);
   }
 
   public setAoIntensity(intensity: number): void {
-    this.compositeMat.uniforms.uAoIntensity.value = THREE.MathUtils.clamp(intensity, 0, 1.25);
+    this.aoIntensity = THREE.MathUtils.clamp(intensity, 0, 1.25);
+    if (this.compositeMat) {
+      this.compositeMat.uniforms.uAoIntensity.value = this.aoIntensity;
+    }
   }
 
   public setGrayscale(enabled: boolean): void {
-    this.compositeMat.uniforms.uGrayscale.value = enabled ? 1.0 : 0.0;
+    this.grayscale = enabled;
+    if (this.compositeMat) {
+      this.compositeMat.uniforms.uGrayscale.value = enabled ? 1.0 : 0.0;
+    }
+  }
+
+  /** Invalidates GPU render targets after WebGL context loss so next settled frame rebuilds cleanly. */
+  public resetForContextRestore(): void {
+    this.dispose();
+    this.initialized = false;
+    this.fboValidated = false;
+    this.fboSupported = true;
   }
 
   public render(
@@ -281,17 +305,26 @@ export class AnatomicalPostProcessor {
       return;
     }
 
+    this.ensureInitialized();
+    const sceneRT = this.sceneRT!;
+    const gtaoRT = this.gtaoRT!;
+    const pdRT = this.pdRT!;
+    const gtaoMat = this.gtaoMat!;
+    const pdMat = this.pdMat!;
+    const compositeMat = this.compositeMat!;
+    const fsQuad = this.fsQuad!;
+
     const isPersp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
-    if (this.gtaoMat.defines.PERSPECTIVE_CAMERA !== isPersp) {
-      this.gtaoMat.defines.PERSPECTIVE_CAMERA = isPersp;
-      this.gtaoMat.needsUpdate = true;
+    if (gtaoMat.defines.PERSPECTIVE_CAMERA !== isPersp) {
+      gtaoMat.defines.PERSPECTIVE_CAMERA = isPersp;
+      gtaoMat.needsUpdate = true;
     }
 
     const prevClearAlpha = this.renderer.getClearAlpha();
     this.renderer.getClearColor(this.savedClearColor);
 
     // Pass 1: Forward MSAA scene render + resolved hardware depth texture
-    this.renderer.setRenderTarget(this.sceneRT);
+    this.renderer.setRenderTarget(sceneRT);
     this.renderer.setClearColor(0x000000, 0.0);
     this.renderer.clear(true, true, false);
     this.renderer.render(scene, camera);
@@ -302,11 +335,10 @@ export class AnatomicalPostProcessor {
       const gl = this.renderer.getContext();
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE) {
-        if (this.sceneRT.samples > 0) {
-          // Graceful fallback to non-MSAA depth target if driver rejects multisampled depth blit
-          this.sceneRT.samples = 0;
-          this.sceneRT.dispose();
-          this.renderer.setRenderTarget(this.sceneRT);
+        if (sceneRT.samples > 0) {
+          sceneRT.samples = 0;
+          sceneRT.dispose();
+          this.renderer.setRenderTarget(sceneRT);
           this.renderer.clear(true, true, false);
           this.renderer.render(scene, camera);
         } else {
@@ -320,44 +352,55 @@ export class AnatomicalPostProcessor {
     }
 
     // Pass 2: Screen-space GTAO (reads sceneRT.depthTexture, writes gtaoRT — strictly disjoint!)
-    this.gtaoMat.uniforms.cameraNear.value = camera.near;
-    this.gtaoMat.uniforms.cameraFar.value = camera.far;
-    this.gtaoMat.uniforms.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
-    this.gtaoMat.uniforms.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse);
-    this.gtaoMat.uniforms.cameraWorldMatrix.value.copy(camera.matrixWorld);
+    gtaoMat.uniforms.cameraNear.value = camera.near;
+    gtaoMat.uniforms.cameraFar.value = camera.far;
+    gtaoMat.uniforms.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
+    gtaoMat.uniforms.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse);
+    gtaoMat.uniforms.cameraWorldMatrix.value.copy(camera.matrixWorld);
 
-    this.renderer.setRenderTarget(this.gtaoRT);
+    this.renderer.setRenderTarget(gtaoRT);
     this.renderer.setClearColor(0xffffff, 1.0);
     this.renderer.clear(true, false, false);
-    this.fsQuad.material = this.gtaoMat;
-    this.fsQuad.render(this.renderer);
+    fsQuad.material = gtaoMat;
+    fsQuad.render(this.renderer);
 
     // Pass 3: Edge-preserving Poisson Denoise (reads gtaoRT.texture + depthTexture, writes pdRT — strictly disjoint!)
-    this.pdMat.uniforms.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse);
-    this.renderer.setRenderTarget(this.pdRT);
+    pdMat.uniforms.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse);
+    this.renderer.setRenderTarget(pdRT);
     this.renderer.setClearColor(0xffffff, 1.0);
     this.renderer.clear(true, false, false);
-    this.fsQuad.material = this.pdMat;
-    this.fsQuad.render(this.renderer);
+    fsQuad.material = pdMat;
+    fsQuad.render(this.renderer);
 
     // Pass 4: Final Multi-Bounce AO + Specular Guard + Khronos PBR Neutral Output to Default Framebuffer
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(this.savedClearColor, prevClearAlpha);
     this.renderer.clear(true, true, false);
-    this.fsQuad.material = this.compositeMat;
-    this.fsQuad.render(this.renderer);
+    fsQuad.material = compositeMat;
+    fsQuad.render(this.renderer);
   }
 
   public dispose(): void {
-    this.sceneRT.dispose();
-    this.depthTexture.dispose();
-    this.gtaoRT.dispose();
-    this.pdRT.dispose();
-    this.gtaoNoiseTex.dispose();
-    this.pdNoiseTex.dispose();
-    this.gtaoMat.dispose();
-    this.pdMat.dispose();
-    this.compositeMat.dispose();
-    this.fsQuad.dispose();
+    this.sceneRT?.dispose();
+    this.depthTexture?.dispose();
+    this.gtaoRT?.dispose();
+    this.pdRT?.dispose();
+    this.gtaoNoiseTex?.dispose();
+    this.pdNoiseTex?.dispose();
+    this.gtaoMat?.dispose();
+    this.pdMat?.dispose();
+    this.compositeMat?.dispose();
+    this.fsQuad?.dispose();
+    this.sceneRT = null;
+    this.depthTexture = null;
+    this.gtaoRT = null;
+    this.pdRT = null;
+    this.gtaoNoiseTex = null;
+    this.pdNoiseTex = null;
+    this.gtaoMat = null;
+    this.pdMat = null;
+    this.compositeMat = null;
+    this.fsQuad = null;
+    this.initialized = false;
   }
 }

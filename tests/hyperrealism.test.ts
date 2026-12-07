@@ -248,22 +248,29 @@ describe('Hyperrealism tissue optics, shaders & studio environment contracts', (
     }
   });
 
-  it('caps framebuffer pixel budget via computeOptimalPixelRatio without dropping below 1x DPR', () => {
-    // Standard 1280x720 @ 1.5x stays native (1280*720*2.25 = 2.07M <= 2.4M)
-    assert.equal(computeOptimalPixelRatio(1.5, 1280, 720), 1.5);
-    // 2560x1440 @ 2x would be 14.7M px; must be clamped to stay within 2.4M px budget while >= 1
+  it('caps framebuffer pixel budget via computeOptimalPixelRatio for desktop and mobile without dropping below 1x DPR', () => {
+    // Desktop 1280x720 @ 1.4x stays native (1280*720*1.96 = 1.81M <= 2.0M)
+    assert.equal(computeOptimalPixelRatio(1.4, 1280, 720), 1.4);
+    // 2560x1440 @ 2x would be 14.7M px; must be clamped to stay within 2.0M px desktop budget while >= 1
     const qhd = computeOptimalPixelRatio(2, 2560, 1440);
     assert.ok(qhd >= 1 && qhd < 2, `Expected QHD DPR clamp in [1, 2), got ${qhd}`);
-    // 1920x1080 @ 2x -> clamped cleanly so total pixels <= 2.4M (+ float rounding epsilon)
-    const fhd = computeOptimalPixelRatio(2, 1920, 1080);
-    assert.ok(fhd > 1 && fhd < 2, `Expected FHD DPR clamp in (1, 2), got ${fhd}`);
-    assert.ok(1920 * fhd * 1080 * fhd <= 2_400_005);
-    // Invalid / extreme inputs safely clamp to [1, 2]
+    // 1440x900 @ 2x -> clamped cleanly so total pixels <= 2.0M (+ float rounding epsilon)
+    const laptop = computeOptimalPixelRatio(2, 1440, 900);
+    assert.ok(laptop > 1 && laptop < 2, `Expected 1440x900 DPR clamp in (1, 2), got ${laptop}`);
+    assert.ok(1440 * laptop * 900 * laptop <= 2_000_005);
+    // 1920x1080 @ 2x (already 2.07M CSS px) clamps safely to 1.0 floor without sub-native blur
+    assert.equal(computeOptimalPixelRatio(2, 1920, 1080), 1);
+    // Mobile 390x844 @ 3x caps DPR <= 1.5x and total pixels <= 1.05M
+    const phone = computeOptimalPixelRatio(3, 390, 844, 2_000_000, true);
+    assert.ok(phone >= 1 && phone <= 1.5, `Expected mobile DPR clamp in [1, 1.5], got ${phone}`);
+    assert.ok(390 * phone * 844 * phone <= 1_050_005);
+    // Invalid / extreme inputs safely clamp to [1, 2] on desktop and [1, 1.5] on mobile
     assert.equal(computeOptimalPixelRatio(NaN, 1280, 720), 1);
     assert.equal(computeOptimalPixelRatio(4, 600, 400), 2);
+    assert.equal(computeOptimalPixelRatio(4, 320, 568, 2_000_000, true), 1.5);
   });
 
-  it('verifies eye-ergonomic croquis backdrops, 5-language labels, and shared-noise shader consolidation', () => {
+  it('verifies eye-ergonomic croquis backdrops, 5-language mobile & backdrop labels, and shared-noise shader consolidation', () => {
     const floorGrp = new THREE.Group();
     const handles = populatePhotorealStudioFloor(floorGrp);
 
@@ -279,13 +286,23 @@ describe('Hyperrealism tissue optics, shaders & studio environment contracts', (
       for (const opt of LANG_OPTIONS) {
         assert.ok(UI_STRINGS[opt.code].sectionBackdrop.trim().length > 0);
         assert.ok(UI_STRINGS[opt.code].backdropLabels[bk].trim().length > 0);
+        assert.ok(UI_STRINGS[opt.code].mobilePanelLibrary.trim().length > 0);
+        assert.ok(UI_STRINGS[opt.code].mobilePanelInspector.trim().length > 0);
+        assert.ok(UI_STRINGS[opt.code].mobilePanelDetail.trim().length > 0);
       }
     }
 
-    // Confirm muscle-proced uses shared oaFbm2 instead of redundant 3x oaFbm3 calls
+    // Confirm Phase 9 shared-noise & single-key-light GGX consolidation
     const muscleChunks = buildTissueFragmentChunks('muscle-proced');
-    assert.ok(muscleChunks.colorAndRoughnessChunk.includes('oaFbm2('));
+    assert.ok(muscleChunks.colorAndRoughnessChunk.includes('oaNoise3('));
     assert.ok(!muscleChunks.colorAndRoughnessChunk.includes('oaFbm3('));
+    assert.ok(!muscleChunks.colorAndRoughnessChunk.includes('oaFbm2('));
     assert.ok(!muscleChunks.normalPerturbChunk.includes('oaFbm3('));
+    assert.ok(muscleChunks.subsurfaceAndClearcoatChunk.includes('directionalLights[0]'));
+    assert.ok(!muscleChunks.subsurfaceAndClearcoatChunk.includes('pow('));
+
+    const boneChunks = buildTissueFragmentChunks('bone');
+    assert.ok(!boneChunks.colorAndRoughnessChunk.includes('oaFbm3('));
+    assert.ok(!boneChunks.normalPerturbChunk.includes('oaFbm3('));
   });
 });

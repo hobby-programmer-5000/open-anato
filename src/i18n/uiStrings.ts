@@ -289,6 +289,9 @@ export interface UiStrings {
   atmosphereLabels: Record<StudioAtmosphere, string>;
   sectionBackdrop: string;
   backdropLabels: Record<CroquisBackdrop, string>;
+  mobilePanelLibrary: string;
+  mobilePanelInspector: string;
+  mobilePanelDetail: string;
   guideLabels: Record<GuideOverlayType, string>;
   groupLabels: Record<string, string>;
   poseCategoryLabels: Record<PoseCategory, string>;
@@ -584,6 +587,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     atmosphereLabels: { surgical: '임상 실사', museum: '에코르셰', daylight: '자연광' },
     sectionBackdrop: '배경 톤 (눈 보호)',
     backdropLabels: { neutral: '중성 회색', paper: '미색지', charcoal: '차콜' },
+    mobilePanelLibrary: '탐색 · 목록',
+    mobilePanelInspector: '설정 · 조명',
+    mobilePanelDetail: '상세 정보',
     guideLabels: { none: '가이드 없음', thirds: '3분할', heads: '8등신', diagonal: '대각선' },
     groupLabels: {
       가슴: '가슴',
@@ -930,6 +936,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     atmosphereLabels: { surgical: 'Surgical', museum: 'Museum', daylight: 'Daylight' },
     sectionBackdrop: 'Backdrop (Eye Comfort)',
     backdropLabels: { neutral: 'Neutral N5', paper: 'Warm Paper', charcoal: 'Charcoal' },
+    mobilePanelLibrary: 'Browse',
+    mobilePanelInspector: 'Studio',
+    mobilePanelDetail: 'Details',
     guideLabels: { none: 'Off', thirds: 'Thirds', heads: '8-Heads', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Chest / Thorax',
@@ -1276,6 +1285,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     atmosphereLabels: { surgical: '臨床実写', museum: '博物陰影', daylight: '自然光' },
     sectionBackdrop: '背景トーン（目の負担軽減）',
     backdropLabels: { neutral: '中立グレー', paper: '画用紙', charcoal: 'チャコール' },
+    mobilePanelLibrary: '一覧・探索',
+    mobilePanelInspector: '設定・照明',
+    mobilePanelDetail: '詳細',
     guideLabels: { none: 'なし', thirds: '三分割', heads: '8頭身', diagonal: '対角線' },
     groupLabels: {
       가슴: '胸部',
@@ -1622,6 +1634,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     atmosphereLabels: { surgical: '临床写实', museum: '古典明暗', daylight: '自然日光' },
     sectionBackdrop: '背景色调（护眼）',
     backdropLabels: { neutral: '中性灰 N5', paper: '素描纸', charcoal: '炭灰' },
+    mobilePanelLibrary: '浏览 · 列表',
+    mobilePanelInspector: '设置 · 灯光',
+    mobilePanelDetail: '详情',
     guideLabels: { none: '关闭', thirds: '三分法', heads: '八头身', diagonal: '对角线' },
     groupLabels: {
       가슴: '胸部',
@@ -1968,6 +1983,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     atmosphereLabels: { surgical: 'Clínico', museum: 'Museo', daylight: 'Luz Día' },
     sectionBackdrop: 'Fondo (Confort Visual)',
     backdropLabels: { neutral: 'Gris N5', paper: 'Papel', charcoal: 'Carbón' },
+    mobilePanelLibrary: 'Explorar',
+    mobilePanelInspector: 'Ajustes',
+    mobilePanelDetail: 'Detalles',
     guideLabels: { none: 'Sin guía', thirds: 'Tercios', heads: '8 cabezas', diagonal: 'Diagonal' },
     groupLabels: {
       가슴: 'Tórax y pecho',

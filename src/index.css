@@ -6,6 +6,12 @@
     color-scheme: dark;
   }
 
+  html,
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   * {
     scrollbar-width: thin;
     scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
@@ -130,6 +136,31 @@ input[type='range'].anato-slider::-moz-range-thumb {
   background: #d6ccc2;
   border: 2px solid #292524;
   box-shadow: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (pointer: coarse) {
+  input[type='range'].anato-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
+
+  input[type='range'].anato-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 button:focus-visible,
