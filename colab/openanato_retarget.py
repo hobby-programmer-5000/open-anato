@@ -997,7 +997,8 @@ def retarget_soma_npz(
     optional `foot_contacts: [T, 4]`, optional `joint_names` / `bone_names`) directly
     into an `openanato-motion-v1` JSON dictionary!
     """
-    data = np.load(npz_path, allow_pickle=True)
+    # allow_pickle=False: a pickled object array in a file from someone else can run code on load.
+    data = np.load(npz_path, allow_pickle=False)
     if "posed_joints" in data:
         joints = np.asarray(data["posed_joints"], dtype=np.float64)
     elif "joints" in data:
@@ -1013,7 +1014,12 @@ def retarget_soma_npz(
     if bone_names is None:
         for k in ("bone_names", "joint_names", "names"):
             if k in data:
-                bone_names = [str(x) for x in data[k].tolist()]
+                try:
+                    bone_names = [str(x) for x in data[k].tolist()]
+                except ValueError:
+                    # Names stored as a pickled object array are not loaded;
+                    # fall through to the SOMA-77 default / `bone_names` argument below.
+                    continue
                 break
 
     if bone_names is None:

@@ -33,9 +33,19 @@ if (!fs.existsSync(path.join(rootDir, 'index.html'))) {
   process.exit(1);
 }
 
+// True when p is root itself or a path below it (a plain prefix test would also
+// accept a sibling folder such as "docs-old" for root "docs").
+const inside = (root, p) => p === root || p.startsWith(root + path.sep);
+
 const server = http.createServer((req, res) => {
-  const urlObj = new URL(req.url || '/', 'http://localhost');
-  let pathname = decodeURIComponent(urlObj.pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
 
   if (mountPrefix) {
     if (pathname === mountPrefix) {
@@ -54,7 +64,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/' || pathname === '') pathname = '/index.html';
 
   const safePath = path.normalize(path.join(rootDir, pathname));
-  if (!safePath.startsWith(rootDir)) {
+  if (!inside(rootDir, safePath)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
